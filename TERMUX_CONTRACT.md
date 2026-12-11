@@ -231,18 +231,24 @@ haosctl disk trim
   原因：稀疏镜像的空闲块本来就没有分配，只有**先删除 guest 内的数据**再 fstrim 才会缩小镜像。
 - 串口可能被其它会话占用；`trim` 会失败，不会损坏数据。
 
-### 2.11 网络诊断
+### 2.11 网络与解析诊断
 ```
-haosctl diag network
+haosctl diag network [--deep]
 ```
-- **宿主侧只读**：不写 guest，不依赖串口空闲。
-- 统计 `serial_fresh.log` 最近 300 KB：
-  - `DNS_ERRORS`：`hassio_dns[pid]` 的 SERVFAIL / context deadline / read tcp / no such host；
-  - `PTR_ERRORS`：PTR 反向解析失败；
-  - `HAIER_HITS`：Haier 相关错误/网络命中。
-- 同时 `collect` 运行状态：HA UI、QEMU、mDNS 服务数、端口可达数。
-- 输出 `SUMMARY|...` 供 App 用绿/琥珀/红显示；典型结论：
-  `注意：DNS 反向解析错误 N 条（PTR/SERVFAIL），检查 coredns/locals/上游`。
+- **快速模式（默认）**：宿主只读，不写 guest，不依赖串口空闲。
+  - 分析最近 1 MB `serial_fresh.log`：SERVFAIL / 超时 / NXDOMAIN / PTR / 内部名称分类，
+    提取 Top 名称；
+  - 识别 `custom_components/<组件>` 错误（Haier 只是其中之一）；
+  - 从 `getprop` 读取手机当前 DNS，并实测 `example.com`。
+- **深入模式（`--deep`）**：通过 guest 串口执行只读命令：
+  - `ha dns info`、`/etc/resolv.conf`、`docker ps`；
+  - `docker exec homeassistant python3` 内解析 `homeassistant` / `supervisor` / `example.com`；
+  - 所有 `ha` 命令加 `</dev/null`；`guest_run_block` 逐行 30 ms 发送，避免吞输入/丢字符。
+- 输出：`SUMMARY|` + `FINDING|tone|title|detail|hint` + `SECTION|` / `DETAIL|`；
+  App 按绿/蓝/琥珀/红和「建议」渲染，可展开原始数据。
+- 实测：上游 `8.8.4.4` / `119.29.29.29` / `223.5.5.5` 正常；guest 内
+  `homeassistant=172.30.32.1`、`supervisor=172.30.32.2`；PTR 6k+ 条失败指向
+  CoreDNS 把反查转发到 `1.0.0.1:853`（DoT）超时。
 
 ---
 

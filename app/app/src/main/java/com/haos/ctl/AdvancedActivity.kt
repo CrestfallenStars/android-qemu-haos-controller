@@ -8,18 +8,20 @@ import android.provider.Settings
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
 /** Infrequent tools moved out of Settings, each with a plain-language description. */
-class AdvancedActivity : AppCompatActivity() {
+class AdvancedActivity : BaseActivity() {
 
     private data class Cmd(val label: String, val value: String)
+    private data class Finding(val tone: String, val title: String, val detail: String, val hint: String)
 
     private lateinit var tvDoctorResult: TextView
     private lateinit var tvBatteryResult: TextView
@@ -31,6 +33,10 @@ class AdvancedActivity : AppCompatActivity() {
     private lateinit var tvDiskResult: TextView
     private lateinit var tvDiagSummary: TextView
     private lateinit var tvDiagReport: TextView
+    private lateinit var llDiagFindings: LinearLayout
+    private lateinit var btnDiagDetail: Button
+    private var diagRunning = false
+    private var diagRaw = ""
 
     private val commands = listOf(
         Cmd("info usernet — 查看端口转发", "info usernet"),
@@ -56,8 +62,10 @@ class AdvancedActivity : AppCompatActivity() {
         tvDiskResult = findViewById(R.id.tvDiskResult)
         tvDiagSummary = findViewById(R.id.tvDiagSummary)
         tvDiagReport = findViewById(R.id.tvDiagReport)
+        llDiagFindings = findViewById(R.id.llDiagFindings)
+        btnDiagDetail = findViewById(R.id.btnDiagDetail)
 
-        findViewById<TextView>(R.id.btnBack).setOnClickListener { finish() }
+        findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<View>(R.id.btnDoctor).setOnClickListener { doctor() }
         findViewById<View>(R.id.btnBattery).setOnClickListener { requestBattery() }
         findViewById<View>(R.id.btnSend).setOnClickListener { sendMonitor() }
@@ -66,7 +74,13 @@ class AdvancedActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnSaveReload).setOnClickListener { saveServicesReload() }
         findViewById<View>(R.id.btnDiskRefresh).setOnClickListener { loadDiskInfo() }
         findViewById<View>(R.id.btnDiskTrim).setOnClickListener { trimDisk() }
-        findViewById<View>(R.id.btnDiagRun).setOnClickListener { runNetDiag() }
+        findViewById<View>(R.id.btnDiagRun).setOnClickListener { runNetDiag(deep = false) }
+        findViewById<View>(R.id.btnDiagDeep).setOnClickListener { runNetDiag(deep = true) }
+        btnDiagDetail.setOnClickListener {
+            val show = tvDiagReport.visibility != View.VISIBLE
+            tvDiagReport.visibility = if (show) View.VISIBLE else View.GONE
+            btnDiagDetail.text = if (show) "隐藏详细数据" else "显示详细数据"
+        }
         loadServicesTable()
         loadDiskInfo()
 
@@ -147,36 +161,133 @@ class AdvancedActivity : AppCompatActivity() {
         }
     }
 
-    // ---------------- 网络与插件诊断 ----------------
+    // ---------------- 网络与解析诊断 ----------------
 
-    private fun runNetDiag() {
-        tvDiagSummary.text = "诊断中（只读）…"
+    private fun runNetDiag(deep: Boolean) {
+        if (diagRunning) return
+        diagRunning = true
+        val quickBtn = findViewById<View>(R.id.btnDiagRun)
+        val deepBtn = findViewById<View>(R.id.btnDiagDeep)
+        quickBtn.isEnabled = false
+        deepBtn.isEnabled = false
+
+        tvDiagSummary.text = if (deep) {
+            "深入诊断中（读取 guest 配置，约 30–120 秒）…"
+        } else {
+            "快速诊断中（只读）…"
+        }
         tvDiagSummary.setTextColor(color(R.color.text_secondary))
+        llDiagFindings.removeAllViews()
+        diagRaw = ""
         tvDiagReport.text = ""
-        Actions.read("网络诊断", { HaosCtl.diagNetwork() }) { r ->
+        tvDiagReport.visibility = View.GONE
+        btnDiagDetail.visibility = View.GONE
+
+        Actions.read("网络诊断", { HaosCtl.diagNetwork(deep) }) { r ->
             if (isFinishing || isDestroyed) return@read
+            diagRunning = false
+            quickBtn.isEnabled = true
+            deepBtn.isEnabled = true
             val text = r.text()
             if (!r.ok) {
                 tvDiagSummary.text = "诊断失败 rc=${r.code}"
                 tvDiagSummary.setTextColor(color(R.color.warn))
                 tvDiagReport.text = text
+                tvDiagReport.visibility = View.VISIBLE
+                btnDiagDetail.visibility = View.GONE
                 return@read
             }
-            val summary = text.lineSequence()
-                .firstOrNull { it.startsWith("SUMMARY|") }
-                ?.removePrefix("SUMMARY|")
-                ?: "诊断完成"
-            tvDiagSummary.text = summary
-            tvDiagSummary.setTextColor(
-                when {
-                    summary.contains("异常") -> color(R.color.warn)
-                    summary.contains("注意") -> color(R.color.caution)
-                    else -> color(R.color.ok)
-                }
-            )
-            tvDiagReport.text = text
+            renderDiagnosis(text)
         }
     }
+
+    private fun renderDiagnosis(text: String) {
+        var summary = "诊断完成"
+        val findings = mutableListOf<Finding>()
+        val raw = StringBuilder()
+
+        for (line in text.lineSequence()) {
+            when {
+                line.startsWith("SUMMARY|") -> summary = line.removePrefix("SUMMARY|")
+                line.startsWith("FINDING|") -> {
+                    val p = line.split("|", limit = 5)
+                    if (p.size >= 5) findings.add(Finding(p[1], p[2], p[3], p[4]))
+                }
+                line.startsWith("SECTION|") -> {
+                    val p = line.split("|", limit = 3)
+                    val name = p.getOrNull(2)?.ifBlank { p.getOrNull(1) } ?: ""
+                    if (raw.isNotEmpty()) raw.append('\n')
+                    raw.append("== ").append(name).append(" ==\n")
+                }
+                line.startsWith("DETAIL|") -> raw.append(line.removePrefix("DETAIL|")).append('\n')
+                line.isNotBlank() -> raw.append(line).append('\n')
+            }
+        }
+
+        tvDiagSummary.text = summary
+        tvDiagSummary.setTextColor(
+            when {
+                summary.contains("异常") -> color(R.color.warn)
+                summary.contains("注意") -> color(R.color.caution)
+                summary.startsWith("未发现") -> color(R.color.ok)
+                else -> color(R.color.primary)
+            }
+        )
+
+        llDiagFindings.removeAllViews()
+        if (findings.isEmpty()) {
+            addFindingView("info", "诊断输出", "没有解析到结构化发现，请查看详细数据。", "")
+        } else {
+            findings.forEach { addFindingView(it.tone, it.title, it.detail, it.hint) }
+        }
+
+        diagRaw = raw.toString().trimEnd()
+        tvDiagReport.text = diagRaw
+        btnDiagDetail.visibility = if (diagRaw.isBlank()) View.GONE else View.VISIBLE
+        btnDiagDetail.text = "显示详细数据"
+        tvDiagReport.visibility = View.GONE
+    }
+
+    private fun addFindingView(tone: String, title: String, detail: String, hint: String) {
+        val toneColor = when (tone) {
+            "bad" -> color(R.color.warn)
+            "warn" -> color(R.color.caution)
+            "ok" -> color(R.color.ok)
+            else -> color(R.color.primary)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        box.addView(TextView(this).apply {
+            text = "● $title"
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(toneColor)
+        })
+        if (detail.isNotBlank()) {
+            box.addView(TextView(this).apply {
+                text = detail
+                textSize = 12f
+                setTextColor(color(R.color.text_primary))
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
+        if (hint.isNotBlank()) {
+            box.addView(TextView(this).apply {
+                text = "建议：$hint"
+                textSize = 12f
+                setTextColor(color(R.color.text_secondary))
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
+        llDiagFindings.addView(box)
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     // ---------------- 虚拟磁盘 ----------------
 

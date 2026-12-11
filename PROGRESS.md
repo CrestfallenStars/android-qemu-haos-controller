@@ -140,7 +140,7 @@
 **全部装在工作区内**，没有写系统目录、没有改全局环境变量：
 
 ```
-C:\workspace\.toolchain\
+N:\Apps\WORKSPACE\.toolchain\
 ├─ jdk-17\jdk-17.0.21.1+2      (JAVA_HOME)
 ├─ android-sdk\                 (ANDROID_HOME / ANDROID_SDK_ROOT)
 │   ├─ cmdline-tools\latest\  platforms\android-34  build-tools\34.0.0  licenses\
@@ -151,7 +151,7 @@ C:\workspace\.toolchain\
 └─ env.ps1                      (每次构建前： . env.ps1)
 ```
 
-- 构建：`Set-ExecutionPolicy -Scope Process Bypass; . C:\workspace\.toolchain\env.ps1; cd android-haos-app\app; gradle assembleDebug`
+- 构建：`Set-ExecutionPolicy -Scope Process Bypass; . N:\Apps\WORKSPACE\.toolchain\env.ps1; cd android-haos-app\app; gradle assembleDebug`
 - 版本组合：JDK 17 + Gradle 8.7 + AGP 8.5.2 + Kotlin 1.9.24，compileSdk 34 / minSdk 28 / targetSdk 28。
 - 产物：`android-haos-app\app\app\build\outputs\apk\debug\app-debug.apk`（约 7.2 MB），已 `adb install -r` 安装。
 
@@ -445,6 +445,65 @@ QEMU pid 6777、hk_mdns pid 28537、HA UI 200、镜像、grubenv、tmux 会话�
   `.gitattributes` 强制 shell/Python/Kotlin/XML/JSON/MD 使用 LF，避免 `haosctl` 在手机上出现 CRLF。
 - 基线提交：`b94dc32 Baseline: HAOS controller 0.4.2`。
 - 本次诊断/文档/版本作为第二个提交（见 `git log --oneline`）。
+
+## 0.5.0：界面设置 + 诊断重做 + 设置页分区（2026-12-12 06:2x）
+
+### 界面设置（新 AppearanceActivity）
+
+- 主题：跟随系统 / 浅色 / 深色；AppCompat DayNight + `values-night` 颜色；
+  状态栏/导航栏图标随主题切换（`@bool/light_system_bars`）。
+- 字体：内置 `res/font/noto_sans_sc.ttf`（Noto Sans SC 可变字体，OFL，17.7 MB）。
+  `app_font.xml` 指定 `android:fontVariationSettings="'wght' 400"`。
+  **关键坑**：该字体 fvar 的默认 `wght=100`（Thin），不指定变体轴时界面会非常细；
+  只在主题里写 `fontVariationSettings` 不生效，必须写在 `<font>` 资源上。
+- 字体缩放：`follow_system_font_scale` 默认 `true`，所以 App 内字号跟随系统
+  `fontScale`；关闭后用滑条独立调整 `80%–140%`，通过 `Configuration.fontScale`
+  在 `attachBaseContext` 覆盖。各页通过 `BaseActivity` 生效。
+- 二级页返回键：统一为 40dp 圆形 `ImageButton` + `ic_arrow_back` 矢量图标
+  （界面设置 / 高级设置 / 端口转发共用 `bg_back_button`）。
+- 首页运行状态字体：`CardValue` 原为 `monospace`，会无视应用字体；已移除
+  `fontFamily`，改走主题的应用字体（日志/诊断等代码区仍保留 monospace）。
+- 验证：深色/浅色切换、状态栏图标、字体开关来回、字体缩放 80%–140%、
+  字体预览（中简/繁/英/法/德/西/俄/希/日/韩/越）、三个二级页返回键均正常，
+  无 AndroidRuntime 崩溃。真机验证后已恢复为系统主题/系统缩放/内置字体。
+
+### TODO：字重分层
+
+- [ ] 优化界面字重以提高文本可读性：当前除标题/状态等少数 `bold` 外，
+  大多数正文/标签/数值共用 `wght 400`，这是初始设计未考虑字重层级导致的，
+  不是字体本身没有多档字重。后续应按层级分别使用常规/中粗/粗字重，
+  并在可变字体上验证 `android:textStyle` 与 `fontVariationSettings` 的组合效果。
+
+### 设置页分区
+
+- 顶部「HAOS 运行配置」：运行参数 / 启动与保活 / 端口转发，随后是「保存运行配置」卡。
+- 按钮改名并重排：「保存配置（不重启）」「放弃修改并重新读取」「保存并重启 HAOS」；
+  明确说明只作用于 HAOS 配置，界面设置立即生效。
+- 底部新增「应用与工具」分区（界面设置、高级设置）；以后 App 级设置继续加在这里，
+  不再与 HAOS 运行配置混排。
+
+### 网络与解析诊断重做（haosctl 2.7.0-diag2）
+
+- 快速诊断：宿主只读；按 SERVFAIL / 超时 / NXDOMAIN / PTR / 内部名称 / 自定义集成分类，
+  提取 Top 名称；探测手机当前 DNS 上游（getprop）并实测 `example.com`。
+- 深入诊断（`--deep`）：串口读取 `ha dns info`、`/etc/resolv.conf`、容器状态，
+  并在 homeassistant 容器内用 `socket.gethostbyname` 解析
+  `homeassistant` / `supervisor` / `example.com`。
+- 输出结构化 `FINDING|tone|title|detail|hint` + `SECTION|DETAIL|`；
+  App 按颜色/建议渲染，可展开原始数据。
+- 实测发现：PTR 失败 6k+ 条的根因是 CoreDNS 把反查转发到 `1.0.0.1:853`（DoT）超时；
+  新增「CoreDNS DoT 上游超时」告警，PTR 提示指向该告警。
+  上游 8.8.4.4 / 119.29.29.29 / 223.5.5.5 正常；
+  guest 内 `homeassistant=172.30.32.1`、`supervisor=172.30.32.2` 正常。
+- 串口修复：`ha dns info` 会吞掉串口后续输入，所有 `ha` 命令加 `</dev/null`；
+  `guest_run_block` 改为逐行 30ms 发送，避免长命令丢字符/丢行。
+- 描述改为「网络与解析诊断」，明确不是 Haier 专用，可排查内部名称解析/插件/集成问题。
+
+### 构建/部署
+
+- 0.5.0 / versionCode 11；APK 17.8 MB（字体占主要体积）。
+- 已部署到手机：`~/haos/haosctl`（备份 `haosctl.bak-2.6.0`），并 `adb install -r`。
+- HA UI 200、QEMU pid 6777 全程未受影响。
 
 ## 探针脚本（只读，可重跑）
 

@@ -6,7 +6,6 @@ import android.util.Log
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import java.text.SimpleDateFormat
@@ -16,7 +15,7 @@ import java.util.Locale
 /**
  * Single-activity shell: one header, four tabs, shared status source.
  */
-class MainActivity : AppCompatActivity(), StatusStore.Listener {
+class MainActivity : BaseActivity(), StatusStore.Listener {
 
     private lateinit var tvHeaderSub: TextView
     private lateinit var tvHeaderBadge: TextView

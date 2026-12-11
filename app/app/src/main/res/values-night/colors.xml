@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#60A5FA</color>
+    <color name="button_primary">#1D4ED8</color>
+    <color name="button_danger">#B91C1C</color>
+    <color name="primaryDark">#3B82F6</color>
+    <color name="accent">#2DD4BF</color>
+    <color name="bg">#0B1220</color>
+    <color name="surface">#111A2B</color>
+    <color name="text_primary">#E2E8F0</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="divider">#1E293B</color>
+    <color name="ok">#4ADE80</color>
+    <color name="ok_bg">#14351F</color>
+    <color name="warn">#F87171</color>
+    <color name="warn_bg">#3B1414</color>
+    <color name="caution">#FBBF24</color>
+    <color name="caution_bg">#3A2A0A</color>
+    <color name="idle_bg">#1E293B</color>
+    <color name="info_bg">#172B45</color>
+    <color name="muted">#64748B</color>
+    <color name="nav_selected">#60A5FA</color>
+    <color name="nav_normal">#64748B</color>
+</resources>

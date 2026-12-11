@@ -12,7 +12,6 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,7 +20,7 @@ import org.json.JSONObject
  * Standalone port-forward editor: the list is read-only until "编辑" is tapped,
  * so the delete controls cannot be hit by accident.
  */
-class PortsActivity : AppCompatActivity() {
+class PortsActivity : BaseActivity() {
 
     private data class PortRow(var proto: String, var host: Int, var guest: Int, var enabled: Boolean)
 
@@ -48,7 +47,7 @@ class PortsActivity : AppCompatActivity() {
         btnAddPort = findViewById(R.id.btnAddPort)
         llEditActions = findViewById(R.id.llEditActions)
 
-        findViewById<TextView>(R.id.btnBack).setOnClickListener { onBackPressed() }
+        findViewById<View>(R.id.btnBack).setOnClickListener { onBackPressed() }
         btnEdit.setOnClickListener { enterEdit() }
         btnAddPort.setOnClickListener { addPort() }
         findViewById<Button>(R.id.btnCancel).setOnClickListener { cancelEdit() }

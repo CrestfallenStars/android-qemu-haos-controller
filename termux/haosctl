@@ -38,7 +38,7 @@ MDNS_SVC="$H/hk_mdns.services.txt"
 MDNS_LOG="$H/hk_mdns.log"
 SWAP_FILE="/data/local/tmp/swapfile"
 MON_PORT=4444
-HAOSCTL_VERSION="2.6.0-diag"
+HAOSCTL_VERSION="2.7.0-diag2"
 
 E_FAIL=1; E_ARGS=2; E_NOTRUN=3; E_ROOT=4; E_PORT=5; E_NOFILE=6
 E_DISK=7; E_MON=8; E_CONFIRM=9
@@ -705,7 +705,15 @@ guest_run_block() {  # $1=block 文件 $2=超时秒
   b="__HKB_$$_$(date +%s)__"
   e="__HKE_$$_$(date +%s)__"
   s=$(stat -c %s "$SERIAL_LOG" 2>/dev/null || echo 0)
-  { printf 'echo %s\n' "$b"; cat "$bf"; printf 'echo %s\n' "$e"; } > "$H/work/ser.in" 2>/dev/null || return 1
+  # 逐行小延迟写入：一次性 cat 会在串口上丢字符/丢行（尤其长命令）。
+  {
+    printf 'echo %s\n' "$b"
+    while IFS= read -r line || [ -n "$line" ]; do
+      printf '%s\n' "$line"
+      sleep 0.03
+    done < "$bf"
+    printf 'echo %s\n' "$e"
+  } > "$H/work/ser.in" 2>/dev/null || return 1
   i=0
   while [ "$i" -lt $((to * 2)) ]; do
     if tail -c +$((s+1)) "$SERIAL_LOG" 2>/dev/null | tr -d '\000\r' | grep -aqx -- "$e"; then
@@ -739,7 +747,7 @@ mdns_start() {
   fi
   mdns_validate_table
   lan=$(ip -4 addr show wlan0 2>/dev/null | awk '/inet /{print $2; exit}' | cut -d/ -f1)
-  lan=${lan:-192.168.18.230}
+  lan=${lan:-192.168.1.100}
   setsid nohup "$MDNS_BIN" -c "$MDNS_SVC" -i "$lan" > "$MDNS_LOG" 2>&1 < /dev/null &
   sleep 1.2
   pid=$(mdns_pid)
@@ -1692,18 +1700,28 @@ EOF
 }
 
 # ---------------- diag ----------------
+# 网络与解析诊断：不是某个插件专用。
+#   快速模式（默认）：只读宿主串口日志，按 DNS/PTR/NXDOMAIN/超时/自定义集成分类，
+#                     并从宿主探测手机当前 DNS 上游是否可达。
+#   深入模式（--deep）：额外通过 guest 串口读取 Supervisor DNS 实际配置
+#                     （ha dns info / dns.json / coredns.json / 容器状态），
+#                     并在 homeassistant 容器内测试内部主机名解析。
+#   输出行：SUMMARY| FINDING|tone|title|detail|hint  SECTION| DETAIL|
 cmd_diag() {
   need_root
-  local sub=${1:-network}
-  [ "$sub" = network ] || die "$E_ARGS" "用法：haosctl diag network"
-  local dns_errs ptr_errs haier_hits tail_bytes=300000
-  local port_total=0 port_ok=0 proto host guest
+  local sub=network deep=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      network) sub=network ;;
+      --deep) deep=1 ;;
+      *) die "$E_ARGS" "用法：haosctl diag network [--deep]" ;;
+    esac
+    shift
+  done
+  [ "$sub" = network ] || die "$E_ARGS" "用法：haosctl diag network [--deep]"
+  command -v python3 >/dev/null 2>&1 || die "$E_FAIL" "需要 python3"
 
-  dns_errs=$(tail -c "$tail_bytes" "$SERIAL_LOG" 2>/dev/null | grep -acE 'hassio_dns\[[0-9]+\].*(SERVFAIL|context deadline|read tcp|no such host)' || true)
-  ptr_errs=$(tail -c "$tail_bytes" "$SERIAL_LOG" 2>/dev/null | grep -acE 'PTR IN .*(SERVFAIL|context deadline|read tcp|no such host)' || true)
-  haier_hits=$(tail -c "$tail_bytes" "$SERIAL_LOG" 2>/dev/null | grep -aciE 'haier.*(error|dns|timeout|unreachable|failed)' || true)
-  dns_errs=${dns_errs:-0}; ptr_errs=${ptr_errs:-0}; haier_hits=${haier_hits:-0}
-
+  local port_total=0 port_ok=0 proto host guest lan probe deep_out="" deep_ok=0
   collect
   while read -r proto host guest; do
     [ -n "${proto:-}" ] || continue
@@ -1717,34 +1735,387 @@ cmd_diag() {
 $PORTS_LINES
 EOF
 
-  echo "== 网络与插件诊断（只读） =="
-  echo "== 串口日志（最近 300 KB） =="
-  echo "DNS_ERRORS|$dns_errs"
-  echo "PTR_ERRORS|$ptr_errs"
-  echo "HAIER_HITS|$haier_hits"
-  echo "-- 最近 DNS 错误 --"
-  tail -c "$tail_bytes" "$SERIAL_LOG" 2>/dev/null | grep -aE 'hassio_dns\[[0-9]+\].*(SERVFAIL|context deadline|read tcp|no such host)' | tail -3
-  echo "== 运行状态 =="
-  echo "HA_UI|${UI_HTTP:-000}"
-  echo "QEMU|${QPID:-}"
-  echo "MDNS|$MRUN|$MSVC"
-  echo "PORTS|$port_ok/$port_total"
-  echo "== SUMMARY =="
-  if [ "$ptr_errs" -gt 20 ]; then
-    echo "SUMMARY|注意：DNS 反向解析错误 $ptr_errs 条（PTR/SERVFAIL），检查 coredns/locals/上游"
-  elif [ "$dns_errs" -gt 20 ]; then
-    echo "SUMMARY|注意：DNS 日志错误 $dns_errs 条，检查 coredns/上游"
-  elif [ -z "${QPID:-}" ]; then
-    echo "SUMMARY|异常：QEMU 未运行"
-  elif [ "${UI_HTTP:-000}" = 000 ] || [ "${UI_HTTP:-000}" -ge 400 ]; then
-    echo "SUMMARY|异常：HA 网页无响应（HTTP ${UI_HTTP:-000}）"
-  elif [ "$port_ok" -lt "$port_total" ]; then
-    echo "SUMMARY|注意：$((port_total-port_ok)) 个端口未监听"
-  elif [ "$haier_hits" -gt 0 ]; then
-    echo "SUMMARY|注意：Haier 日志有 $haier_hits 条错误/网络命中"
-  else
-    echo "SUMMARY|未发现明显 DNS/网络错误"
+  lan=${LAN_IP:-}
+  probe=$( {
+      getprop net.dns1 2>/dev/null
+      getprop net.dns2 2>/dev/null
+      getprop dhcp.wlan0.dns1 2>/dev/null
+      getprop dhcp.wlan0.dns2 2>/dev/null
+    } | grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' | sort -u | paste -sd, - )
+  probe=${probe:-}
+
+  local gtmp="$TMPDIR/diag_guest.$$"
+  : > "$gtmp"
+  if [ "$deep" = 1 ] && guest_pipe_ok; then
+    local bf="$TMPDIR/diag_block.$$"
+    cat > "$bf" <<'EOF'
+echo __D1__
+timeout 20 ha dns info </dev/null 2>&1 | head -80
+echo __D2__
+grep -oE 'dns://[0-9]+(\.[0-9]+){3}' /mnt/data/supervisor/dns.json /mnt/data/supervisor/dns/coredns.json 2>/dev/null | sort -u
+echo __D3__
+cat /etc/resolv.conf </dev/null 2>/dev/null
+echo __D4__
+timeout 15 docker ps --format '{{.Names}}|{{.Status}}' </dev/null 2>/dev/null | grep -E 'hassio_dns|homeassistant|supervisor|observer' || true
+echo __D5__
+timeout 25 docker exec homeassistant python3 -c "import socket;print('homeassistant='+socket.gethostbyname('homeassistant'));print('supervisor='+socket.gethostbyname('supervisor'));print('example.com='+socket.gethostbyname('example.com'))" </dev/null 2>&1 | head -10
+echo __D6__
+timeout 15 ha dns logs </dev/null 2>&1 | tail -30
+echo __DEND__
+EOF
+    if guest_ensure_shell && deep_out=$(guest_run_block "$bf" 120); then
+      deep_ok=1
+      printf '%s' "$deep_out" > "$gtmp"
+      local gu
+      gu=$(printf '%s' "$deep_out" | grep -oE 'dns://[0-9]+(\.[0-9]+){3}' | sed 's#^dns://##' | sort -u | paste -sd, -)
+      if [ -n "$gu" ]; then
+        if [ -n "$probe" ]; then probe="$probe,$gu"; else probe="$gu"; fi
+      fi
+    fi
+    rm -f "$bf"
   fi
+
+  python3 - "$SERIAL_LOG" "1048576" "${QPID:-}" "${UI_HTTP:-000}" "${MRUN:-0}" "${MSVC:-0}" \
+    "$port_ok" "$port_total" "$lan" "$probe" "$deep" "$deep_ok" "$gtmp" <<'PY'
+import os, random, re, socket, struct, sys, time
+
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
+serial_path = sys.argv[1]
+window = int(sys.argv[2])
+qemu = sys.argv[3].strip()
+ui = sys.argv[4].strip() or '000'
+mdns_run = sys.argv[5].strip() == '1'
+mdns_svc = int(sys.argv[6].strip() or '0')
+port_ok = int(sys.argv[7].strip() or '0')
+port_total = int(sys.argv[8].strip() or '0')
+lan = sys.argv[9].strip()
+probe_csv = sys.argv[10].strip()
+deep = sys.argv[11].strip() == '1'
+deep_ok = sys.argv[12].strip() == '1'
+guest_path = sys.argv[13]
+
+ANSI = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
+
+def clean(s, limit=240):
+    s = (s or '').replace('\x00', '').replace('\r', ' ').replace('\n', ' ')
+    s = s.replace('|', '/')
+    s = re.sub(r'\s+', ' ', s).strip()
+    return s[:limit]
+
+def detail(s, limit=400):
+    # DETAIL lines keep pipes: the app only strips the "DETAIL|" prefix.
+    s = (s or '').replace('\x00', '').replace('\r', '')
+    return s.strip()[:limit]
+
+def read_tail(path, n):
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return '', 0
+    try:
+        with open(path, 'rb') as f:
+            f.seek(max(0, size - n))
+            data = f.read()
+        return ANSI.sub('', data.decode('utf-8', 'ignore')), size
+    except OSError:
+        return '', 0
+
+raw, serial_size = read_tail(serial_path, window)
+lines = raw.split('\n')
+serial_mtime = 0
+try:
+    serial_mtime = int(os.path.getmtime(serial_path))
+except OSError:
+    pass
+
+ERR = re.compile(r'SERVFAIL|context deadline exceeded|i/o timeout|read tcp|no such host|NXDOMAIN|connection refused|TLS handshake timeout|temporary failure in name resolution|name or service not known', re.I)
+DNS_CTX = re.compile(r'hassio_dns|coredns|plugin/errors|\bdns\b|lookup |resolv|in-addr\.arpa|ip6\.arpa', re.I)
+NAME_PATS = [
+    re.compile(r'plugin/errors:\s+\d+\s+([A-Za-z0-9][A-Za-z0-9_.-]*?)(?:\.\s|\s|:)'),
+    re.compile(r'PTR IN\s+([A-Za-z0-9_.-]+)'),
+    re.compile(r'\bIN\s+(?:A|AAAA|PTR|SRV|TXT|MX|CNAME)\s+([A-Za-z0-9_.-]+)'),
+    re.compile(r'\blookup\s+([A-Za-z0-9_.-]+)'),
+    re.compile(r'\bname:\s*([A-Za-z0-9_.-]+)'),
+]
+
+def pick_name(line):
+    for p in NAME_PATS:
+        m = p.search(line)
+        if m:
+            return m.group(1).strip('.').lower()
+    return ''
+
+def is_internal(n):
+    n = n.lower().rstrip('.')
+    if not n or re.fullmatch(r'[0-9.]+', n):
+        return False
+    if n.endswith(('.in-addr.arpa', '.ip6.arpa')):
+        return False
+    if n in ('homeassistant', 'supervisor', 'hassio', 'dns', 'observer', 'core'):
+        return True
+    if n.startswith(('core-', 'addon_', 'hassio_', 'homeassistant.')):
+        return True
+    if n.endswith(('.local', '.hassio', '.local.hassio', '.local.hass.io')):
+        return True
+    if '.' not in n:
+        return True
+    return False
+
+def bump(d, k, n=1):
+    d[k] = d.get(k, 0) + n
+
+servfail = timeout = nxdomain = ptr = internal_n = 0
+top_all, top_internal, top_ptr = {}, {}, {}
+top_servfail, top_timeout, top_nxdomain = {}, {}, {}
+comp_hits = {}
+haier_hits = 0
+
+for line in lines:
+    low = line.lower()
+    if 'haier' in low and re.search(r'error|timeout|timed out|failed|unreachable|dns', low):
+        haier_hits += 1
+    m = re.search(r'custom_components[/.]([A-Za-z0-9_]+)', line)
+    if m and re.search(r'ERROR|Traceback|timed out|timeout|failed|unreachable|ConnectionError|Connection refused', line, re.I):
+        bump(comp_hits, m.group(1).lower())
+    if not ERR.search(line):
+        continue
+    if 'PTR IN' in line or 'in-addr.arpa' in low or 'ip6.arpa' in low:
+        ptr += 1
+        n = pick_name(line)
+        if n:
+            bump(top_ptr, n)
+        continue
+    if not DNS_CTX.search(line):
+        continue
+    n = pick_name(line)
+    if 'SERVFAIL' in line:
+        servfail += 1
+        if n:
+            bump(top_servfail, n)
+    elif 'no such host' in low or 'nxdomain' in low:
+        nxdomain += 1
+        if n:
+            bump(top_nxdomain, n)
+    else:
+        timeout += 1
+        if n:
+            bump(top_timeout, n)
+    if n:
+        bump(top_all, n)
+        if is_internal(n):
+            internal_n += 1
+            bump(top_internal, n)
+
+def toplist(d, k=5):
+    items = sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))[:k]
+    return '、'.join('%s(%d)' % (name, cnt) for name, cnt in items)
+
+def dns_query(server, name='example.com', secs=2.5):
+    tid = random.randint(0, 65535)
+    qname = b''.join(bytes([len(p)]) + p.encode('ascii', 'ignore') for p in name.split('.')) + b'\x00'
+    pkt = struct.pack('!HHHHHH', tid, 0x0100, 1, 0, 0, 0) + qname + struct.pack('!HH', 1, 1)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(secs)
+    t0 = time.time()
+    try:
+        s.sendto(pkt, (server, 53))
+        data, _ = s.recvfrom(512)
+        ms = int((time.time() - t0) * 1000)
+        rcode = data[3] & 0x0F if len(data) >= 4 else -1
+        return True, ms, rcode
+    except Exception:
+        return False, int((time.time() - t0) * 1000), None
+    finally:
+        s.close()
+
+servers = []
+for s in probe_csv.split(','):
+    s = s.strip()
+    if s and s not in servers:
+        servers.append(s)
+up = []
+for s in servers:
+    if s.startswith('10.0.2.') or s.startswith('127.'):
+        up.append((s, 'skip', 0, None))
+        continue
+    ok, ms, rcode = dns_query(s)
+    up.append((s, 'ok' if ok else 'timeout', ms, rcode))
+
+guest_text = ''
+try:
+    with open(guest_path, 'r', encoding='utf-8', errors='ignore') as f:
+        guest_text = f.read()
+except OSError:
+    pass
+
+guest_map = {}
+for key in ('homeassistant', 'supervisor', 'hassio', 'example.com'):
+    vals = re.findall(r'^%s=(.+)$' % re.escape(key), guest_text, re.M)
+    last = ''
+    for v in vals:
+        v = clean(v, 120)
+        if not v:
+            continue
+        last = v
+        if re.match(r'^[0-9.]+$', v) and not v.startswith('127.'):
+            guest_map[key] = v
+            break
+    if key not in guest_map and last:
+        guest_map[key] = last
+
+dot_servers = sorted(set(re.findall(r'dial tcp ([0-9.]+:853)', guest_text)))
+dot_hits = len(re.findall(r'dial tcp [0-9.]+:853: i/o timeout', guest_text))
+
+findings = []
+def add(tone, title, detail='', hint=''):
+    findings.append((tone, title, detail, hint))
+
+if serial_size == 0:
+    add('warn', '没有串口日志', '无法分析 DNS/解析错误。', '确认 QEMU 由 haosctl 启动，且 serial_fresh.log 可读。')
+
+if not qemu:
+    add('bad', 'QEMU 未运行', 'guest 内的 DNS、Supervisor 与集成都不会工作。', '先在概览页启动 HAOS。')
+else:
+    if ui == '000' or (ui.isdigit() and int(ui) >= 400):
+        add('bad', 'HA 网页无响应', 'HTTP %s' % ui, '检查 HA 是否仍在启动；可查看串口日志。')
+    if port_total and port_ok < port_total:
+        add('warn', '端口未全部监听', '%d/%d 可达' % (port_ok, port_total), '检查 QEMU hostfwd 与 guest 服务。')
+    if not mdns_run:
+        add('info', 'mDNS 未运行', 'HomeKit 等发现功能依赖 hk_mdns。', '在服务页启动或重载 mDNS。')
+
+up_ok = [u for u in up if u[1] == 'ok' and u[3] == 0]
+up_skip = [u for u in up if u[1] == 'skip']
+up_timeout = [u for u in up if u[1] == 'timeout']
+up_bad = [u for u in up if u[1] == 'ok' and u[3] not in (0, 3)]
+if up_ok or up_timeout or up_bad:
+    if up_timeout and not up_ok:
+        add('warn', '上游 DNS 均无响应', '、'.join(u[0] for u in up_timeout), '检查手机网络，或在 Supervisor 中更换 DNS 上游。')
+    elif up_timeout:
+        add('warn', '部分上游 DNS 无响应', '、'.join(u[0] for u in up_timeout), '保留可用上游，或更换不可达的 DNS。')
+    elif up_bad:
+        add('warn', '上游 DNS 返回错误', '、'.join('%s rcode=%s' % (u[0], u[3]) for u in up_bad), '上游拒绝解析；尝试更换为 223.5.5.5 / 1.1.1.1。')
+    else:
+        add('ok', '上游 DNS 正常', '、'.join('%s %dms' % (u[0], u[2]) for u in up_ok), '')
+    if up_skip:
+        add('info', 'Guest 内部 DNS 不做宿主探测', '、'.join(u[0] for u in up_skip), '这类地址只能在 guest 内解析；深入诊断会在容器内测试。')
+else:
+    add('info', '未探测上游 DNS', '没有从系统属性读到可探测的 DNS 地址。', '运行「深入诊断」读取 Supervisor 实际配置。')
+
+def count_text(n, d):
+    items = toplist(d)
+    return '%d 条%s' % (n, ('；' + items) if items else '')
+
+if internal_n > 0:
+    add('warn', '内部名称解析失败', count_text(internal_n, top_internal),
+        '检查 Supervisor DNS：ha dns info，确认 locals 含 dns://10.0.2.3；再查相关 add-on/集成使用的内部主机名。')
+if servfail:
+    add('warn' if servfail >= 10 else 'info', 'DNS SERVFAIL', count_text(servfail, top_servfail),
+        '上游拒绝或 CoreDNS 转发异常；深入诊断可查看 ha dns logs。')
+if timeout:
+    add('warn' if timeout >= 20 else 'info', 'DNS 超时/连接失败', count_text(timeout, top_timeout),
+        '若上游正常，多为 guest DNS 重载或 slirp/NAT 瞬时拥塞；持续出现再看 ha dns logs。')
+if nxdomain:
+    add('info', '外部域名不存在（NXDOMAIN）', count_text(nxdomain, top_nxdomain),
+        '多为拼写错误、已下线域名或广告域名，通常不需要处理。')
+if comp_hits:
+    add('warn', '自定义集成报错', toplist(comp_hits, 8),
+        '查看 HA 日志中对应的 custom_components/<组件>；与 DNS 可能相关，但不限于 Haier 或某个插件。')
+if deep and deep_ok and dot_hits:
+    add('warn', 'CoreDNS DoT 上游超时',
+        '%d 条 dial tcp ...:853 i/o timeout；%s' % (dot_hits, '、'.join(dot_servers)),
+        '反向解析会因此等待约 30 秒。到 Supervisor DNS 设置中移除或更换不可达的 DoT/fallback 上游，然后重启 DNS 插件。')
+if ptr:
+    ptr_hint = '容器网段 10.x/172.x 的反查失败很常见，通常不影响访问；持续增长时再查 CoreDNS。'
+    if deep and deep_ok and dot_hits:
+        ptr_hint = '深入诊断显示这些 PTR 查询被转发到 %s 并超时；这是 PTR 失败的主要来源，见上方 DoT 上游告警。' % '、'.join(dot_servers)
+    add('info', '反向解析（PTR）失败', count_text(ptr, top_ptr), ptr_hint)
+
+if deep:
+    if not deep_ok:
+        add('warn', '无法读取 guest 配置', '串口被其它会话占用，或 guest 未就绪。',
+            '关闭占用串口的调试会话后重试；QEMU/HA 不受影响。')
+    else:
+        for key, label in (('homeassistant', 'homeassistant'), ('supervisor', 'supervisor'), ('example.com', '外部域名 example.com')):
+            val = guest_map.get(key)
+            if not val:
+                continue
+            if re.match(r'^[0-9.]+$', val) and not val.startswith('127.'):
+                add('ok', 'guest 内解析 %s' % label, val, '')
+            else:
+                add('warn', 'guest 内解析 %s 异常' % label, val,
+                    '检查 /etc/resolv.conf、Supervisor DNS 配置与容器网络。')
+else:
+    add('info', '未读取 guest 配置', '快速模式只分析宿主日志、端口与上游可达性。',
+        '运行「深入诊断」读取 ha dns info / dns.json / coredns.json 与容器状态。')
+
+order = {'bad': 0, 'warn': 1, 'info': 2, 'ok': 3}
+findings.sort(key=lambda f: order.get(f[0], 9))
+bad = [f for f in findings if f[0] == 'bad']
+warn = [f for f in findings if f[0] == 'warn']
+if bad:
+    summary = '异常：' + bad[0][1]
+elif warn:
+    summary = '注意：%d 项需要关注（%s）' % (len(warn), warn[0][1])
+else:
+    summary = '未发现明显的解析或网络故障'
+
+print('SUMMARY|' + clean(summary, 300))
+for tone, title, det, hint in findings:
+    print('FINDING|%s|%s|%s|%s' % (tone, clean(title, 80), clean(det, 300), clean(hint, 300)))
+
+print('SECTION|host|宿主侧数据（只读）')
+print('DETAIL|串口窗口 %d KB · 文件 %d KB · mtime %s' % ((len(raw) + 1023) // 1024, (serial_size + 1023) // 1024, serial_mtime))
+print('DETAIL|DNS 失败：SERVFAIL=%d 超时/连接失败=%d NXDOMAIN=%d PTR=%d 内部名称=%d' %
+      (servfail, timeout, nxdomain, ptr, internal_n))
+if top_all:
+    print('DETAIL|出错名称 Top：' + toplist(top_all, 8))
+if top_servfail:
+    print('DETAIL|SERVFAIL 名称：' + toplist(top_servfail, 8))
+if top_timeout:
+    print('DETAIL|超时名称：' + toplist(top_timeout, 8))
+if top_nxdomain:
+    print('DETAIL|NXDOMAIN 名称：' + toplist(top_nxdomain, 8))
+if top_internal:
+    print('DETAIL|内部名称 Top：' + toplist(top_internal, 8))
+if comp_hits:
+    print('DETAIL|自定义集成：' + toplist(comp_hits, 10))
+if haier_hits:
+    print('DETAIL|Haier 相关命中：%d（仅作为自定义集成之一）' % haier_hits)
+if up:
+    print('DETAIL|上游探测（example.com）：')
+    for s, st, ms, rcode in up:
+        if st == 'skip':
+            print('DETAIL|  %s  guest 内部，宿主不可测' % s)
+        elif st == 'ok':
+            print('DETAIL|  %s  ok  %dms  rcode=%s' % (s, ms, rcode))
+        else:
+            print('DETAIL|  %s  无响应  %dms' % (s, ms))
+print('DETAIL|运行状态：QEMU=%s HA_UI=%s mDNS=%s(%d 条) 端口=%d/%d LAN=%s' %
+      (qemu or '-', ui, 'running' if mdns_run else 'stopped', mdns_svc, port_ok, port_total, lan or '-'))
+
+if deep:
+    print('SECTION|guest|guest 配置与解析测试（深入诊断）')
+    if not deep_ok:
+        print('DETAIL|未能通过串口读取 guest 配置。')
+    else:
+        chars = 0
+        for ln in guest_text.split('\n'):
+            ln = detail(ln, 400)
+            if not ln:
+                continue
+            print('DETAIL|' + ln)
+            chars += len(ln)
+            if chars > 20000:
+                print('DETAIL|…（输出过长，已截断）')
+                break
+PY
+  local rc=$?
+  rm -f "$gtmp"
+  return $rc
 }
 
 # ---------------- doctor ----------------
@@ -1811,7 +2182,8 @@ haosctl — Termux 侧控制入口
   sshd start | stop [--confirm sshd-stop] | status
   config get | set | init | validate
   disk info | trim                       info 只读；trim 在 guest 内 fstrim（在线、无需停机）
-  diag network                           只读：DNS 插件/coredns/解析/Haier/guest 网络
+  diag network [--deep]                  只读：解析/DNS/PTR/自定义集成诊断；
+                                         --deep 通过串口读取 Supervisor DNS 配置
   doctor
 
 会中断运行中服务的命令默认拒绝执行，必须显式加 --confirm <token>
