@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "mode": "slirp",
+  "image": "/data/data/com.termux/files/home/haos/haos_fresh.img",
+  "serial_log": "/data/data/com.termux/files/home/haos/serial_fresh.log",
+  "memory_mb": 2048,
+  "smp": 1,
+  "cpu": "cortex-a76",
+  "icount": "shift=3",
+  "accel": "tcg,thread=single,tb-size=512",
+  "monitor": "tcp:127.0.0.1:4444",
+  "ports": [
+    { "proto": "tcp", "host": 8123, "guest": 8123, "enabled": true },
+    { "proto": "tcp", "host": 8124, "guest": 80, "enabled": true },
+    { "proto": "tcp", "host": 21064, "guest": 21064, "enabled": true },
+    { "proto": "tcp", "host": 21065, "guest": 21065, "enabled": true },
+    { "proto": "tcp", "host": 4357, "guest": 4357, "enabled": true },
+    { "proto": "tcp", "host": 1883, "guest": 1883, "enabled": false }
+  ],
+  "mdns": {
+    "enabled": true,
+    "binary": "/data/data/com.termux/files/home/haos/hk_mdns",
+    "services_file": "/data/data/com.termux/files/home/haos/hk_mdns.services.txt",
+    "log": "/data/data/com.termux/files/home/haos/hk_mdns.log",
+    "lan_ip": "192.168.1.100"
+  },
+  "swap_mb": 2048,
+  "swap_file": "/data/local/tmp/swapfile",
+  "protect": ["termux", "sshd", "qemu"],
+  "autostart": true,
+  "keep_awake": true,
+  "start_sshd": true,
+  "reset_a_try_on_start": true,
+  "disk_min_free_mb": 1536
+}

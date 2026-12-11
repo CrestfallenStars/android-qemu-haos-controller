@@ -1,0 +1,451 @@
+# PROGRESS — 接手后的进展
+
+> 接手时间：2026-12-11（手机本地 15:15）
+> 目录约定：Termux 侧源码放 `android-haos-app/termux/`，一次性探针放 `android-haos-app/scripts/`。
+
+## 已完成：契约 step 1（只读命令）
+
+| 项 | 内容 |
+|---|---|
+| 源码 | `android-haos-app/termux/haosctl`（16450 字节，LF，root:root 0755） |
+| 部署 | `~/haos/haosctl`（= `/data/data/com.termux/files/home/haos/haosctl`） |
+| 版本 | `haosctl 1.0.1-step1`（1.0.0 之后落实了两条评审建议，见下） |
+| 命令 | `status [--json]`、`logs <serial\|qemu\|mdns> [N]`、`monitor "<HMP>"`（仅 `info`/`help`）、`doctor` |
+| 验证 | SSH（root）与 `adb shell su -c '<path> status --json'`（最小环境）两种调用均通过 |
+
+`status --json` 实际输出（2026-12-11 15:15）：
+
+```json
+{"ok":true,"version":1,"haosctl":"1.0.1-step1","time":"2026-12-11 15:25:39 +0800",
+ "qemu":{"running":true,"pid":6777,"count":1,"elapsed_sec":36177,"rss_mb":1125,"cpu_pct":86,"threads":6,"oom_score_adj":-1000},
+ "ha":{"ui_http":200,"ui_port":8123},
+ "ports":[{"proto":"tcp","host":21065,"guest":21065,"listening":true},{"proto":"tcp","host":21064,"guest":21064,"listening":true},
+          {"proto":"tcp","host":8123,"guest":8123,"listening":true},{"proto":"tcp","host":4357,"guest":4357,"listening":true},
+          {"proto":"tcp","host":1883,"guest":1883,"listening":true}],
+ "ports_source":"monitor",
+ "mdns":{"running":true,"pid":28537,"rss_kb":2248,"oom_score_adj":-1000,"services":2,"services_source":"builtin"},
+ "system":{"mem_available_mb":716,"swap_total_mb":3071,"swap_free_mb":1155,"swap_file_active":true,"disk_free_mb":5698,"image_mb":9685,"lan_ip":"192.168.1.100"},
+ "boot":{"rounds":3,"reboots":1,"a_try":0},
+ "sshd":{"running":true,"pid":6498,"port":8022},
+ "ss":{"running":true,"vpn_port_1080":false},
+ "tmux":{"haos":true,"mon":true},
+ "logs":{"serial_size":1614121}}
+```
+
+耗时约 2.7s（monitor 读到 0.6s 静默为止 + curl + mtype）。App 轮询建议 ≥5s。
+
+## 评审建议的落实（v1.0.1-step1）
+
+1. **`listen_set` 的 `/proc` 回退不再用 `strtonum`**（gawk 专有）。改为 awk 内手写 `hex2dec()`，POSIX awk 可用；自检 `1F5E=8030 / 1FA4=8100 / FFFF=65535 / ZZ=-1` 通过。
+2. **`ss.running` 改为统一的 argv0 扫描**（`pids_by_argv0 com.github.shadowsocks`）。实测该 App 进程 argv0 就是 `com.github.shadowsocks`，后台进程是 `com.github.shadowsocks:bg`（精确匹配只认主进程，符合预期）。
+3. 验证脚本 `scripts/_test_listen_fallback.sh`：对 8123/8124/21064/21065/4357/1883/4444/8022/1080/5353/1/65535 逐端口比对 netstat 路径与 `/proc` 回退路径，tcp、udp 均 `mismatch=0`。
+
+## 新增环境事实：UDP 的“监听”口径
+
+- `/proc/net/udp{,6}` **没有 `0A`(LISTEN)**：未连接套接字是 `07`，已连接是 `87`（tcp 才是 `0A`）。第一版回退用 `$4=="0A"` 过滤，导致 UDP 集合恒为空。
+- `netstat -lun` 的口径更宽（UDP 无 LISTEN 概念，会把已连接套接字也算进去）。
+- 现在两边统一为“**本机端口是否被占用**”：tcp 只认 `0A`，udp 认 `07` + `87`。实测两边 udp 都是 146 条，逐端口判断完全一致。
+- 这一条尚未写进 `ENVIRONMENT_FACTS.md`，需要的话可以补进第 3 节。
+
+## step 3 准备（零影响，已完成验证；**尚未切换**）
+
+按你的要求，开发期间**不停、不重启 QEMU**。step 3 的全部准备工作已在不影响线上的前提下做完：
+
+| 项 | 状态 |
+|---|---|
+| 新源码 | `termux/hk_mdns.c`（v2，19583 字节）→ 手机 `~/haos/hk_mdns_v2.c` |
+| 编译产物 | `~/haos/hk_mdns_v2`（23408 字节，`clang -O2 -Wall` **无告警**） |
+| 服务表 | `termux/hk_mdns.services.txt` → 手机 `~/haos/hk_mdns.services.txt`（2 条桥） |
+| 线上 v1 | `hk_mdns`（pid **28537**，二进制 15912，源码 `hk_mdns.c`）**完全未动** |
+
+验证记录：
+
+- `-C` 检查模式（不绑定任何端口）：2 条服务 / 0 错误；显式 `-c`、默认路径 `$HOME/haos/hk_mdns.services.txt`、无 `HOME` 回退内置三条路径都正确。
+- 负例：字段数不足 / 端口 `99999` / type 不以 `.` 结尾 → 逐行报错并**拒绝启动**（rc=1）；`-c` 指向不存在文件 → rc=2。
+- **修了一个真 bug**：TSV 是 **11 个字段**（`type|instance|port|md|id|c#|s#|ff|ci|sf|sh`），第一版校验写成 12，导致全部行被拒。
+- 功能验证：新版跑在 **5354**（与线上 5353 并存），PC 实测 PTR / SRV / TXT / A / ANY 全部正确，未服务类型（`_http._tcp`）保持沉默；与线上 5353 的应答 **逐字节一致**（654 字节，`scripts/_mdns_compare.ps1` 机器比对）。
+- 测试实例已停止，线上仍是 v1。
+
+新增环境事实（尚未写进 `ENVIRONMENT_FACTS.md`）：
+
+- `/proc/net/udp{,6}` 的监听态是 `07`/`87`，**不是 `0A`**（只有 tcp 才是 `0A`）——haosctl 回退分支已修。
+- **PC 上 `adb` 和 `brave` 也占着 5353**，会抢包；PC 侧 mDNS 查询偶发收不到属正常，需重试或改用临时端口（`scripts/_mdns_probe_reliability.ps1` 实测手机侧 v1 本身 5/5 正常）。
+
+### 切换方案（需要你同意；只重启 `hk_mdns`，不动 QEMU/HA）
+
+1. 备份：`cp hk_mdns hk_mdns.v1.bak`、`cp hk_mdns.c hk_mdns.c.v1.bak`
+2. 安装：`cp hk_mdns_v2 hk_mdns`、`cp hk_mdns_v2.c hk_mdns.c`
+3. 重启：停 28537 → `setsid nohup ./hk_mdns -c hk_mdns.services.txt > hk_mdns.log 2>&1 &` → 写 `oom_score_adj=-1000`
+4. 验证：PC 查 5353（应与切换前逐字节一致）+ iPad 已知答案里仍有两个桥
+5. 回滚：恢复 v1 二进制并重启
+
+影响面：**mDNS 响应中断约 1 秒**；HA、QEMU、HomeKit 配对状态都不受影响。
+
+> 注意：服务表文件已经存在，所以 `haosctl status` 现在会报 `mdns.services=2 / services_source="file"`，而线上二进制其实还是硬编码版——切换后二者才真正一致。
+
+## step 3 已切换上线（2026-12-11 15:5x）
+
+- 手机现在是 **v2**：`hk_mdns`（23408 字节）+ `hk_mdns.c`（19583 字节），单实例 pid 6550，
+  参数 `-c hk_mdns.services.txt -i 192.168.1.100`，`oom_score_adj=-1000`。
+- 回滚材料保留：`hk_mdns.v1.bak`、`hk_mdns.c.v1.bak`、`hk_mdns_v2`、`hk_mdns_v2.c`。
+- PC 侧验证 9/9 通过（`scripts/_verify_mdns_live.ps1`）：654 字节、两条桥、SRV 21064/21065、TXT、A=192.168.1.100。
+- `haosctl status` 现在报 `mdns.services=2 / services_source="file"`。
+
+### 切换过程中踩到的坑（重要）
+
+1. **`pgrep -x hk_mdns` 在这台 Termux 上返回空**（comm 明明是 `hk_mdns`）→ 脚本没杀老进程、也没检测到新进程，
+   结果 **5353 上同时存在 3 个响应器**（`SO_REUSEADDR` 允许多个 bind）。已改为 argv0 扫描并清理成单实例。
+   **结论：进程查找一律用 `/proc/*/cmdline` 的 argv0 basename，不要用 `pgrep -f` / `pgrep -x`。**
+2. 回滚分支用 `cp -p` 还原了源码（保留时间戳，看起来像没动）——排障时别被 mtime 骗了。
+3. 全程 **mDNS 没有中断**：被保留的 v2 实例一直在服务，清理只是杀掉了另外两个。
+
+## step 2 已实现并验证（2026-12-11）
+
+`haosctl` 升到 **2.0.0-step2**，新增 `start/stop/restart/reset`、`ports`、`mdns`、`swap/protect/sshd`、`config`。
+同时部署 `haosctl_cfg.py`（手机上没有 `jq`，配置读写/校验/原子写入走 python3）与 `app.config.json`。
+
+### 安全闸（关键设计）
+
+会中断运行中服务的命令 **默认拒绝执行**，必须显式 `--confirm <token>` 或 `HAOSCTL_ALLOW_DESTRUCTIVE=1`，
+否则 **exit 9**：
+
+| 命令 | token |
+|---|---|
+| `stop` / `restart` / `reset` | `stop-qemu` |
+| `monitor system_reset\|system_powerdown\|quit` | `stop-qemu` |
+| `ports remove` / `monitor hostfwd_remove` | `remove-port` |
+| `mdns stop` | `mdns-down` |
+| `swap off` | `swap-off` |
+| `protect off` | `protect-off` |
+| `sshd stop` | `sshd-stop` |
+
+### 验证结果（全程 QEMU 6777 / HA UI 200 未受影响）
+
+- 11 个破坏性命令全部 rc=9，状态零变化。
+- `start`（QEMU 在跑）→ `{"ok":true,"already_running":true,"pid":6777}`，**无任何副作用**。
+- `start --dry-run` → 打印完整 argv（含 hostfwd、icount、monitor），不启动任何进程。
+- `ports list`（运行时 + 配置）、`ports add` 真实 monitor 生效、端口冲突 → rc=5、
+  `ports remove --confirm remove-port` 真实移除；增删后 HA/HomeKit 端口均正常。
+- `mdns reload`：**先校验服务表**，不通过就完全不碰运行中的进程；通过后重启约 1 秒，PC 侧 9/9 通过。
+- `config init/get/set/validate`：非法配置被拒（rc=2）且文件未被写坏；写入为临时文件 + `os.replace` 原子替换。
+- `doctor` 22/22 OK。
+
+### 尚未验证（需要维护窗口）
+
+`start` 的**真实启动路径**（当前只会走 already_running）、`stop/restart/reset` 的实际效果。
+这些必须等你同意停机时再验证；`--dry-run` 已把将要执行的 argv 完整打印出来供审阅。
+
+## 工具链与 App（2026-12-11）
+
+**全部装在工作区内**，没有写系统目录、没有改全局环境变量：
+
+```
+C:\workspace\.toolchain\
+├─ jdk-17\jdk-17.0.21.1+2      (JAVA_HOME)
+├─ android-sdk\                 (ANDROID_HOME / ANDROID_SDK_ROOT)
+│   ├─ cmdline-tools\latest\  platforms\android-34  build-tools\34.0.0  licenses\
+├─ gradle\gradle-8.7\bin
+├─ gradle-home\                 (GRADLE_USER_HOME)
+├─ android-user-home\           (ANDROID_USER_HOME，debug keystore 也在这)
+├─ downloads\                   (原始 zip，可删)
+└─ env.ps1                      (每次构建前： . env.ps1)
+```
+
+- 构建：`Set-ExecutionPolicy -Scope Process Bypass; . C:\workspace\.toolchain\env.ps1; cd android-haos-app\app; gradle assembleDebug`
+- 版本组合：JDK 17 + Gradle 8.7 + AGP 8.5.2 + Kotlin 1.9.24，compileSdk 34 / minSdk 28 / targetSdk 28。
+- 产物：`android-haos-app\app\app\build\outputs\apk\debug\app-debug.apk`（约 7.2 MB），已 `adb install -r` 安装。
+
+### App 结构（`android-haos-app\app`）
+
+- `RootShell`：只有 `su -c`，参数走白名单字符集 + 单引号；JSON 走 stdin，不拼进命令行。
+- `HaosCtl`：命令封装；破坏性操作（stop/restart/reset、hostfwd_remove）**必须带 `--confirm <token>`**，
+  且 UI 上先弹确认框。
+- `HaosService`：前台服务 + WakeLock/WifiLock/MulticastLock，10s 轮询（契约要求 ≥5s）。
+  **不会自动重启 QEMU**；只有开机且 `app.config.json` 的 `autostart=true` 时才 `haosctl start`。
+- `MainActivity / SettingsActivity / ServicesActivity / LogsActivity / AdvancedActivity` 五页。
+
+### 当前卡点
+
+- App 已装、已启动、前台服务与通知都正常（通知标题「HAOS 控制器」），
+  但通知内容是「无法读取状态（检查 root / Termux）」。
+- 原因：**Magisk 对 `com.haos.ctl`（uid 10700）的策略是 `policy=1`（拒绝）**——
+  手机锁屏时弹窗无法应答，被自动拒绝。
+- 解决二选一：
+  1. 手机上解锁 → Magisk 管理器 → 超级用户 → `com.haos.ctl` 改为「允许」；
+  2. 由我执行一条命令改策略（可随时在 Magisk 管理器里撤销）：
+     `magisk --sqlite "UPDATE policies SET policy=2 WHERE uid=10700"`
+
+## step 2 的前置注意事项（已记录，尚未执行）
+
+- 复用 `_launch_fresh.sh` / `_status_fresh.sh` / `_reboot_watch.sh` 时，**必须把其中的 `pgrep -f` / `pkill -f qemu-system-aarch64` 换成 argv0 扫描**，否则可能误杀调用者自己的 shell（本次已实测会匹配到）。
+- `stop/restart` 会真正停一次 HAOS（TCG 下约 10–20 分钟恢复），**开始前需要用户明确同意**。
+
+## 与 TERMUX_CONTRACT.md 的差异 / 补充
+
+- `ports[]` 取自 **QEMU monitor `info usernet` 的 HOST_FORWARD**（运行时真实转发），不是配置文件；拿不到时回退到内置默认表，并用 `ports_source` 标明来源。step 5 接入 `app.config.json` 后再加“已配置但未生效”的端口。
+- 新增字段（契约未列，App 可直接用）：`qemu.count`、`qemu.threads`、`qemu.oom_score_adj`、`ha.ui_port`、`mdns.oom_score_adj`、`mdns.services_source`、`system.swap_file_active`、`system.lan_ip`、`sshd.pid`、`tmux.{haos,mon}`。
+- `mdns.services` 在 `hk_mdns.services.txt` 存在前返回 `2` 且 `services_source="builtin"`（当前 C 响应器硬编码两条桥）。
+- `monitor` 在 step 1 **只放行 `info` / `help`**，`system_reset`、`hostfwd_*` 等一律 exit 2，避免误触运行中的 QEMU。
+- 手机上没有 `jq`，JSON 手工拼装；没有 `ss`，改用 `netstat` + `/proc/net/tcp{,6}` 回退。
+
+## 环境事实（与交接文档不一致，务必注意）
+
+1. **无 `ss` / `jq` / `busybox`**；有 `netstat`、`python3`、`tmux`、`clang`、`mtools`、`timeout`、`toybox`。
+2. `df -k /data` 只输出一行，挂载点显示为 `/vendor/overlay/BluetoothHIDEnabler`（Magisk overlay），**不能按挂载点过滤**，取最后一行。
+3. **当前运行的 QEMU 命令行里 hostfwd 只有 8123 / 4357 / 1883**；21064、21065 是运行时用 monitor 加的；**8124→80 没有生效**（`curl 127.0.0.1:8124` = 000）。交接文档里“启动脚本已含 8124”与运行实例不符，下次重启才按新脚本生效。
+4. `netstat -c` 是**连续模式**（永不退出）。曾因拼接出 `-ltcpn` 把 `haosctl status` 挂死，已修。
+5. `pgrep -f qemu-system-aarch64` 会匹配到调用者自己的 shell；`haosctl` 改为扫 `/proc/*/cmdline` 按 argv[0] basename 判定。
+6. monitor 可连续多次连接，`read -t 0.6` 循环读取正常；所有 monitor 连接仍套了 `timeout` 兜底。
+
+## 接手时未改动的东西
+
+QEMU pid 6777、hk_mdns pid 28537、HA UI 200、镜像、grubenv、tmux 会话、swap、任何现有脚本——全部保持原样。step 1 只新增了 `~/haos/haosctl` 一个文件。
+
+## 下一步
+
+- step 2：`start / stop / restart / reset`、`ports add|remove`、`mdns start|stop|reload`、`swap / protect / sshd`、`config get|set`。
+  **会真正操作运行中的 QEMU，开始前需要用户明确同意。**
+- step 3：`hk_mdns.c` 改读 `hk_mdns.services.txt`（契约第 4 节），重编译 + 验证 LAN mDNS。
+- step 4+：Android App（M2→M5）。
+
+## mDNS 自动探测（2026-12-11 22:19）
+
+- `haosctl` 升到 **2.1.0-autodetect**，新增 `mdns autodetect [--dry-run]`。
+- 数据源：guest 串口 → `docker exec -i homeassistant python3` 内 zeroconf 浏览 `_hap._tcp.local.`。
+- 过滤规则：只保留 advertised address 属于本机的服务（手机 LAN IP / guest slirp / 已知内部 id），
+  实测正确排除了 LAN 上的两个 Yeelight 灯泡。
+- 端口规则：优先沿用运行时 hostfwd；缺失时自动 `hostfwd_add` 并持久化到 `app.config.json`。
+- 写入规则：只替换 `hk_mdns.services.txt` 的 `>>> hk_mdns autodetect <<<` managed 块，
+  手工条目保留；候选表先过 `hk_mdns -C` 才替换；未发现服务时不动原表。
+- App：服务页新增「自动探测并应用（无需手工编辑）」按钮（`HaosCtl.mdnsAutodetect()`，超时 120s）。
+- 实测：App 点按钮 → 探测 2 条桥、写入、reload（hk_mdns pid 变更），PC 侧 9/9 校验通过；
+  `hk_mdns.services.txt.bak-autodetect` 为自动生成的备份。
+
+### 扩展：所有 mDNS 服务 + 端口转发（22:4x）
+
+- `haosctl` → **2.2.0-autodetect-all**：先枚举 `_services._dns-sd._udp.local.`，再逐类型浏览；
+  不再限定 `_hap`。
+- `hk_mdns` → **v3**：TSV 支持 4 字段通用行 `type|instance|port|txt`（TXT 百分号转义，
+  无值键允许省略 `=`）；新增 `_services._dns-sd._udp.local.` PTR 类型枚举；旧 11 字段 HomeKit 行不変。
+- 端口：按 `(proto,guest_port)` 复用运行时 hostfwd，缺失时自动 `hostfwd_add`（tcp/udp）
+  并持久化；特权端口/冲突自动换高段宿主端口。
+- TXT 改写：`10.0.2.15:8123` 等 guest 地址会替换为 `192.168.1.100:映射端口`。
+- 实测（2026-12-11 22:4x）：内部服务 3 条（2×`_hap` + 1×`_home-assistant`），
+  LAN 侧 `_services` 枚举返回两种类型、`_home-assistant` SRV/TXT 正确、HomeKit 654 字节 9/9、
+  HA UI 200；LAN 上的 AirPlay/Yeelight 等外部实例被地址过滤排除。
+- 排除类型：可用 `HAOSCTL_MDNS_BLOCK="_ssh._tcp.local.,..."` 追加。
+- 注意：mDNS 只提供 SRV 一个端口；没有 mDNS 公告的服务无法自动推断，需静态条目。
+
+## App UI 整合（0.2.0，2026-12-11 23:1x）
+
+- 从 5 个独立 Activity 改为**单 MainActivity + 底部四栏**：概览 / 服务 / 日志 / 设置；
+  高级工具并入设置，旧 Activity 与布局已删除。
+- `StatusStore`：唯一轮询源（10s），前台服务与所有页面共享同一份 `status --json` 快照，
+  不再每页重复轮询；通知也由同一快照驱动。
+- `Actions`：会改状态的操作串行（start/stop/restart/reset、autodetect、reload、config set、monitor）；
+  日志/配置/服务表/自检走独立只读通道，长任务不会卡住整页。
+- 概览：状态大卡（运行态/HA 200/pid/uptime）+ 主操作，端口/资源/mDNS 分卡；
+  mDNS 自动探测放到概览与服务页两处入口。
+- 服务：自动探测、已广播服务摘要、端口转发表、可折叠的手动 TSV 编辑器。
+- 设置：内存/vCPU/CPU/icount/加速/swap 改为下拉选择；端口改成列表（开关+删除+添加对话框）；
+  保存/保存并重启；高级工具（doctor、电池白名单、HMP monitor）。
+- 支持 `am start -n com.haos.ctl/.MainActivity --ei tab N` 直达页面（快捷方式/调试）。
+- 真机验证：四页切换正常（视图可见性 + 日志 `select tab`），各页数据读取 rc=0；
+  概览显示 `运行中 / HA 200 / pid 6777 / 端口可达 / mDNS 3 条`；设置项回显
+  `2048 / 1 / cortex-a76 / shift=3 / 单线程 / swap 2048`；无崩溃。
+- 注意：自动探测依赖 guest 串口；若其它会话正占用串口会失败（本次实测 rc=1），
+  服务表不会被破坏，稍后重试即可。
+
+### 日志页优化（23:3x）
+
+- 「200」等选项改为「最近 100/200/500/1000 行」，并补上「日志类型 / 显示行数」标签。
+- 新增自动刷新开关 + 间隔选择（3/5/10 秒，默认 5 秒）；切到其它页面自动暂停、
+  回来立即恢复；信息栏显示最后刷新时间、字符数与「自动 5 秒」。
+- 日志视图每次刷新后自动滚到最新；关闭自动刷新时信息栏不再残留自动标记。
+- 实测：开启后每 5 秒读取一次（23:37:44/49/54 与 23:38:06/11），
+  切走后 7 秒 0 次读取，切回立即恢复；无崩溃。
+
+## 增量日志 + 首页状态细化（0.3.0，2026-12-12 00:0x）
+
+- `haosctl` → **2.3.1-logtail**：新增 `logs tail <serial|mdns> <offset> <lines>`，
+  返回 JSON（offset/size/reset/truncated/text），首次取基线、之后按字节偏移只返回新增内容；
+  单次增量上限 128KB，超过时保留最新一段并标记 truncated。
+- App 日志页：首次/「重新加载」取基线；「增量刷新」与自动刷新只追加增量；
+  超过 120K 字符自动裁剪；信息栏显示 `+N 字符 / 共 M 字符 / 时间 / 自动间隔`。
+- 首页状态细化：已停止 / 启动中（30 分钟内 UI 未就绪）/ 运行中 / 异常（HTTP 非 2xx/3xx）/
+  UI 未响应（连续 3 次 curl 失败，避免单次超时误报）；运行时长显示在状态标题旁。
+- 状态信息集中为 2×3 栏：PID / CPU / 内存 / HA UI / sshd / A_TRY；
+  顶部栏只显示阶段徽标 + 「更新于 HH:mm:ss」。
+- `haosctl status` 的 HA UI curl 超时 3s→5s，降低低内存时的误报。
+- 实测：基线 200 行 → 追加标记后「增量刷新」返回 `+20394 字符` 且文本包含标记；
+  「重新加载」回到「初始 200 行」；自动刷新日志显示每 5 秒 `增量日志`。
+
+### 日志栏滚动与样式（0.3.2）
+
+- 修复「刷新后跳回顶部」：默认「跟随最新输出」，刷新后停在底部。
+- 用户手动上滑自动暂停跟随，刷新保留阅读位置，并显示「↓ 最新」按钮；
+  点按钮回到末尾并恢复跟随。
+- 日志区改为深色终端面板（等宽、行距、浅色文字），新增跟随开关与回到最新按钮。
+- 实测：跟随时刷新前后 `jump_visible=False`（仍在底部，info 从 +79 更新到 +139 字符）；
+  上滑后 `follow=false / jump_visible=True`，刷新位置不变；点「↓ 最新」恢复 `follow=true`。
+- 首页实测：`运行中 / 已运行 18h52m / PID 6777 / CPU 77% / 内存 1709MB / HA 200 /
+  sshd 运行 / A_TRY 0`，顶部「更新于 00:04:12」。
+
+## 首页状态/资源整理 + guest uptime（0.3.1，2026-12-12 01:1x）
+
+- 运行时长改用 **guest 内核时间戳**（`boot.guest_uptime_sec`），不再用 QEMU 进程 etime。
+  实测：QEMU elapsed 68678s（19h），guest uptime 723s（12m），HAOS 重启后显示 12m。
+- 首页结构：操作按钮卡 / 运行状态卡 / 宿主资源卡 / mDNS 卡 分开；
+  运行指标不再和按钮混在一张卡，也不在状态标题旁显示时长。
+- 运行状态卡：HAOS 运行、PID、CPU、QEMU 内存、HA UI、sshd；「每 10 秒」+ 手动刷新。
+- 首页移除端口转发卡；端口只在服务/设置页维护。
+- 两个内存条目明确区分：`QEMU 内存`（进程 RSS）与 `宿主内存`（可用/总量 + swap），
+  status JSON 新增 `system.mem_total_mb`。
+- `haosctl` → **2.4.0-guest-uptime**；HA UI curl 超时 5s；单次超时不再误报 UI 未响应
+  （连续 3 次才切换状态）。
+- 实测：运行状态卡 `HAOS 运行 12m / PID 6777 / CPU 77% / QEMU 内存 1584MB / HA UI 200 /
+  sshd 运行`；宿主内存 `可用 492 / 总 3673MB`；刷新按钮更新顶部「更新于」。
+
+## UI 去重与文案清洗（0.3.3，2026-12-12 02:3x）
+
+- 首页去掉 mDNS 功能面板；mDNS 探测/重载只保留在服务页（服务页新增「重载 mDNS」）。
+- 日志去掉「跟随最新」开关，默认逻辑：刷新停在底部；手动上滑自动暂停并显示
+  「↓ 回到最新」按钮；刷新保留位置；滚回底部自动恢复跟随。按钮放大为 254×94px 胶囊。
+- 首页：状态标题旁不再显示时长；运行指标独立成「运行状态」卡（HAOS 运行时长、QEMU PID/CPU/
+  内存、HA 网页、SSH）；「每 10 秒」说明与「立即刷新」按钮分离；首页不再显示端口/mDNS 面板。
+- 文案清洗：
+  - 「打开 HA」→「打开 HA 网页」，并说明用系统浏览器打开；
+  - 「重启」→「重启 HAOS」；资源项改为「手机内存 / 磁盘 / 局域网 IP」；
+  - 运行时长改用中文单位（分钟/小时）；guest uptime 随 HAOS 重启归零；
+  - 设置页标签补单位（内存 MB、swap MB、smp 等），说明「保存到配置 / 重新载入配置 /
+    保存并重启」各自作用；端口行加「启用」，删除增加确认弹窗；
+  - 服务页/日志页按钮与说明具体化（重新载入服务表、保存并重载 mDNS、重新加载基线等）。
+- 实测：首页无 mDNS/端口卡；服务页重载可用；日志上滑显示「↓ 回到最新」、滚到底部自动隐藏；
+  端口删除弹出「删除端口转发」确认；设置底部文案完整可读。
+
+## 二级页与设置收口（0.4.0，2026-12-12 03:4x）
+
+- 设置页不再内嵌端口编辑和高级工具：
+  - 运行参数卡右上新增「恢复默认」，恢复 2048 / 1 / cortex-a76 / shift=3 / 单线程 / 2048；
+    只影响运行参数，端口与启动开关不变。实测先把内存改成 1024，再恢复为 2048。
+  - 端口转发卡只保留摘要（共 6 条 / 5 条启用）和「管理端口转发」入口。
+  - 新增「高级设置（不常用）」入口。
+- 新增 `PortsActivity`：默认只读（没有删除按钮），右上「编辑」后才出现启停开关、删除、添加；
+  删除二次确认；取消/保存；保存写 `app.config.json`，提示重启 QEMU 生效。
+  设置页保存时会先读取磁盘上的最新 `ports`，避免旧 cfg 覆盖端口页的修改。
+- 新增 `AdvancedActivity`：环境自检、电池优化白名单、QEMU monitor。
+  常用命令下拉带中文说明，只填入输入框；危险命令二次确认；
+  monitor 输出清理串口控制序列（`[K[D`）后再显示。
+- 状态栏从 `primaryDark` 蓝改为 `surface` 白 + `windowLightStatusBar`（深色图标），
+  导航栏同步白色；根因是主题显式写死 `android:statusBarColor=@color/primaryDark`。
+- 版本 0.4.0 / versionCode 7；真机验证：设置入口、端口页只读/编辑/删除确认、取消返回、
+  高级页 doctor 22/22 OK、`info usernet` 执行、恢复默认、状态栏截图。
+- 未测试：任何 start/stop/restart/reset（按用户要求暂不验证电源路径）。
+- 内存清理功能评估：未实现。`am kill-all` 可能连 Termux/QEMU 一起杀，且 Android 本身会回收后台；
+  建议保持 OOM 保护 + swap，不提供全杀按钮。
+
+## 服务页收敛 + 可读监控（0.4.1，2026-12-12 04:1x）
+
+### swap 实测（只读）
+
+- QEMU pid 6777：`VmRSS 1,361,528 kB`（1.30 GiB）、`VmSwap 1,403,724 kB`（1.34 GiB）、
+  `VmSize 3,468,492 kB`、36 threads。
+- `/proc/meminfo`：`MemTotal 3,761,320 kB`、`MemAvailable 538,620 kB`、`MemFree 56,540 kB`、
+  `Cached 584,912 kB`、`SwapTotal 3,145,720 kB`、`SwapFree 1,298,172 kB`。
+- `/proc/swaps`：zram0 已用 1,047,772 / 1,048,572 kB（几乎满）；
+  `/data/local/tmp/swapfile` 已用 797,388 / 2,097,148 kB。
+- 合计 swap 已用 **1,847,548 kB（1.76 GiB）**，QEMU 占 **1,403,724 kB（约 76%）**。
+- 结论：**不能“杀后台后 swapoff”**。swapoff 需要把约 1.8 GB 换回内存；当前 MemAvailable 只有
+  0.53 GB，杀掉其他应用也释放不出 1.3 GB+，会 OOM；QEMU 的 1.34 GB 换出也不会因杀应用自动消失。
+  有效手段是降低 guest 内存（如 2048→1536）或调整 zram/swap；需要重启 QEMU，未执行。
+
+### UI
+
+- 服务页：自动探测说明补「什么时候用」/时长/限制；显示 live mDNS 状态；
+  服务列表翻译为 HomeKit 桥 / Home Assistant 等，TXT 只显示键名。
+- 服务页移除端口转发表（与端口页重复）和手动 TSV 编辑器；
+  原始编辑器、仅重载、保存并重载移到高级设置。
+- 首页运行状态第三行：mDNS 广播 / 端口可达数 / 手机 swap 已用总量；
+  新增健康提示（swap ≥1GB 红字、内存低、HA 非 2xx）。
+- 端口页显示可读服务名；新增 `Labels` 目录（端口/类型/HTTP/TXT/GB），未命中回退原始值。
+- 版本 **0.4.1 / versionCode 8**；真机验证：服务页详细说明与可读列表、首页健康行与红字提示、
+  高级页 mDNS 编辑器载入、端口页标签。
+- 未测试：保存服务表/仅重载（避免打断广播）、任何电源路径。
+
+### swap 字段、三档指示与端口卡片（同 0.4.1）
+
+- `haosctl` → **2.4.1-swap**：新增 `qemu.swap_mb`（读 `/proc/<pid>/status` 的 `VmSwap:`）；
+  文本输出也加 `swap=...MB`。已部署，备份 `~/haos/haosctl.bak-2.4.0`。
+  实测 `status --json` 返回 `"swap_mb":1485`（随后约 1509），与 smaps 的 Swap 一致。
+- App `Status` 解析 `qemu.swap_mb`；首页第三行显示「QEMU swap」精确 MB，
+  「手机资源」卡单独显示「手机 swap 已用/总量」。
+- 首页内存指示改为三档：`内存宽松`（绿）/ `状况一般`（琥珀）/ `内存紧张`（红）。
+  判定：可用内存 <12% 或 swap≥60% 或 QEMU swap≥768MB → 紧张；<25% 或 swap≥30% 或 ≥256MB → 一般；
+  其余宽松。指示仅在 QEMU 运行时显示。
+- 设置页新增「界面显示」开关：关闭后只保留数值与三档判定以外的提示（实际是隐藏整行指示），
+  存 SharedPreferences `ui/show_memory_indicator`，立即生效，不写入 app.config.json。
+- 端口页规则改为白底圆角卡片：可读服务名 + 协议/端口映射 + 启用/停用胶囊；
+  编辑模式显示开关与红色「删除」胶囊。真机验证只读/编辑均正常。
+- 启动与保活文案细化：开机自启依赖 Termux:Boot、保持唤醒明确为 CPU 唤醒锁、sshd 默认 8022、
+  A_TRY 为失败计数（关闭保留，3 次救援）。
+- 底栏服务图标改为分享/广播图标，设置保留扳手/偏好图标，已区分。
+- 真机验证：QEMU swap 1509MB 显示、三档红字与精确量、开关隐藏/恢复、端口卡片只读/编辑、
+  启动/保活文案、底栏图标。
+- 未测试：保存端口/服务表、任何电源路径。
+
+## 虚拟磁盘回收 + Haier/DNS 调研（0.4.2，2026-12-12 05:1x）
+
+### 虚拟磁盘
+
+- `haosctl` → **2.5.0-disk**：新增 `disk info` / `disk trim`；备份 `haosctl.bak-2.4.1`。
+- `disk info` 实测：`raw`、虚拟 32768 MB（32 GiB）、实际 9707 MB、手机剩余 5640 MB、`discard=true`。
+- `disk trim` 实测：guest `fstrim -av` 在 `/mnt/data` 丢弃 22 GiB、`/tmp` 14.8 MiB、
+  `/mnt/overlay` 83.9 MiB、`/mnt/boot` 31.1 MiB；但宿主实际占用仍 9707 MB，回收 0 MB。
+- 原因：镜像本来就是 **raw 稀疏文件**，22 GiB 空闲区在宿主从未分配；9.5 GiB 基本都是
+  guest 真实数据（`/mnt/data` 8.8G used + root/overlay/boot）。只有**先删除 guest 数据**，
+  再 fstrim，QEMU 的 `discard=unmap` 才会把新释放的块打洞、缩小宿主文件。
+- App 0.4.2 高级设置新增「虚拟磁盘」卡：格式/虚拟/实际/手机剩余/discard + 刷新 + 回收按钮；
+  结果会按上述事实提示“0 回收 = 空闲块本来就是稀疏空洞”。
+- 未做离线 `qemu-img convert`：镜像已稀疏，收益很低且需停机；不做。
+
+### Debug Haier / DNS
+
+- 工作区确实有 `Debug Haier Plugin` 会话，但其 scratchpad 为空，聊天内容不在本地文件里。
+- HAOS 侧检查：
+  - `custom_components/haier` 是 Home Assistant 集成；另有 `hacs`、`ha_file_explorer`、`tcl`、`xiaomi_miot`。
+  - 没有 `custom_components/dns`；DNS 在 Supervisor 层：
+    - `/mnt/data/supervisor/dns.json`：`servers=["dns://223.5.5.5","dns://119.29.29.29"]`、fallback。
+    - `/mnt/data/supervisor/dns/coredns.json`：同样 servers + `locals=["dns://10.0.2.3"]`、debug=false。
+    - `/mnt/data/supervisor/dns/hosts`：标准容器网络条目（hassio/supervisor/homeassistant/dns/observer 等）。
+  - 因此“修复 DNS 的组件”实际是 **Supervisor CoreDNS 配置**（新增了 `10.0.2.3` 本地解析），不是 App 可独立管理的 custom component。
+- 建议：**不加入完整配置工具**。Haier 集成配置在 HA（config flow/entities）；DNS 配置在 Supervisor，
+  在 App 里复制一套编辑器会与 Supervisor 抢写、且需要重启 DNS 插件。若需要，只做只读诊断
+  （上游/locals/hosts 数量、最近错误）或“重启 DNS 插件”，不做 JSON 编辑。
+
+## 网络诊断 + Git 版本管理（0.4.3，2026-12-12 05:5x）
+
+### 网络与插件诊断
+
+- `haosctl` → **2.6.0-diag**：新增 `diag network`（宿主侧只读，不写 guest）。
+  - 统计最近 300 KB `serial_fresh.log`：`DNS_ERRORS`（`hassio_dns[pid]`）、`PTR_ERRORS`、`HAIER_HITS`。
+  - `collect` HA UI / QEMU / mDNS / 端口可达数。
+  - 输出 `SUMMARY|...`，App 用绿/琥珀/红显示。
+- 实测：`DNS_ERRORS 1382`、`PTR_ERRORS 1205`、`HAIER_HITS 1`；最近错误是
+  `PTR IN 10.x.in-addr.arpa ... SERVFAIL 30s`；`HA_UI 200 / QEMU 6777 / mDNS 3 / PORTS 5/5`。
+  结论：“注意：DNS 反向解析错误 1205 条，检查 coredns/locals/上游”。
+- 首版尝试在 guest 内跑 `docker logs`/DNS 查询，但串口同时被 Debug Haier 会话和 PTR 日志风暴打断，
+  多行 Python/heredoc 留下 `>` 续行；改为**宿主侧日志诊断**后稳定，且串口忙时也能用。
+- App 0.4.3 高级设置新增「网络与插件诊断」卡：运行按钮、彩色结论、可选中报告；不修改 guest。
+
+### Git
+
+- 在 `android-haos-app` 初始化 Git 仓库；便携 MinGit 2.56.1 装在
+  `.toolchain/git`（不写系统 PATH，`env.ps1` 会前置 `git\cmd`）。
+- `.gitignore` 排除 `app/app/build`、`.gradle`、`local.properties`、APK、Termux 二进制/备份；
+  `.gitattributes` 强制 shell/Python/Kotlin/XML/JSON/MD 使用 LF，避免 `haosctl` 在手机上出现 CRLF。
+- 基线提交：`b94dc32 Baseline: HAOS controller 0.4.2`。
+- 本次诊断/文档/版本作为第二个提交（见 `git log --oneline`）。
+
+## 探针脚本（只读，可重跑）
+
+`scripts/_probe_env.sh`、`_probe_env2.sh`、`_probe_mon.sh`、`_probe_mon2.sh`、`_probe_ss.sh`、`_probe_udp_state.sh`、`_probe_udp_diff.sh`、`_test_haosctl.sh`、`_test_listen_fallback.sh`

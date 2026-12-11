@@ -1,0 +1,4 @@
+# HomeKit bridges on the LAN (phone IP + QEMU hostfwd)
+# type|instance|port|md|id|c#|s#|ff|ci|sf|sh
+_hap._tcp.local.|HASS Bridge EXAMPLE1._hap._tcp.local.|21064|HASS Bridge|AA:BB:CC:DD:EE:FF|50|1|0|2|0|EXAMPLE_TXT_1
+_hap._tcp.local.|HASS Bridge EXAMPLE2._hap._tcp.local.|21065|HASS Bridge EXAMPLE|AA:BB:CC:DD:EE:FF|14|1|0|2|0|EXAMPLE_TXT_2
