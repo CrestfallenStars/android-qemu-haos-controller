@@ -173,7 +173,7 @@
             android:paddingTop="10dp"
             android:paddingBottom="10dp"
             android:textSize="14sp"
-            android:textStyle="bold"
+            android:fontVariationSettings="'wght' 600"
             android:textColor="#FFFFFF"
             android:text="↓ 回到最新"
             android:elevation="6dp"

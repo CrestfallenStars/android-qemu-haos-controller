@@ -24,7 +24,7 @@
           {"proto":"tcp","host":1883,"guest":1883,"listening":true}],
  "ports_source":"monitor",
  "mdns":{"running":true,"pid":28537,"rss_kb":2248,"oom_score_adj":-1000,"services":2,"services_source":"builtin"},
- "system":{"mem_available_mb":716,"swap_total_mb":3071,"swap_free_mb":1155,"swap_file_active":true,"disk_free_mb":5698,"image_mb":9685,"lan_ip":"192.168.1.100"},
+  "system":{"mem_available_mb":716,"swap_total_mb":3071,"swap_free_mb":1155,"swap_file_active":true,"disk_free_mb":5698,"image_mb":9685,"lan_ip":"192.168.1.100"},
  "boot":{"rounds":3,"reboots":1,"a_try":0},
  "sshd":{"running":true,"pid":6498,"port":8022},
  "ss":{"running":true,"vpn_port_1080":false},
@@ -467,15 +467,20 @@ QEMU pid 6777、hk_mdns pid 28537、HA UI 200、镜像、grubenv、tmux 会话�
   字体预览（中简/繁/英/法/德/西/俄/希/日/韩/越）、三个二级页返回键均正常，
   无 AndroidRuntime 崩溃。真机验证后已恢复为系统主题/系统缩放/内置字体。
 
-### TODO：字重分层
+### 字重分层（后续优化，已完成）
 
-- [ ] 优化界面字重以提高文本可读性：当前除标题/状态等少数 `bold` 外，
-  大多数正文/标签/数值共用 `wght 400`，这是初始设计未考虑字重层级导致的，
-  不是字体本身没有多档字重。后续应按层级分别使用常规/中粗/粗字重，
-  并在可变字体上验证 `android:textStyle` 与 `fontVariationSettings` 的组合效果。
+- [x] 优化界面字重以提高文本可读性：原先除标题/状态等少数 `bold` 外，
+  大多数正文/标签/数值共用 `wght 400`，这是初始设计未考虑字重层级导致的。
+  现已在 `app_font.xml` 注册 `400/500/600/700` 四档可变字体，
+  并新增 `TextWeightMedium` / `TextWeightSemiBold` / `TextWeightBold`、
+  `PageTitle` / `AppTitle` / `StatusTitle`、`CardLabel`（500）、
+  `CardValue`（500）、`CardValueStrong`（600）、`PillText`（600）等样式；
+  动态创建的端口/诊断文本也使用相同样式。
 
 ### 设置页分区
 
+- 运行参数改为紧凑网格：内存/vCPU、CPU/swap 两列排布，icount 与线程模型各占一行，
+  并收紧行距与说明文案，减少该卡片占用高度。
 - 顶部「HAOS 运行配置」：运行参数 / 启动与保活 / 端口转发，随后是「保存运行配置」卡。
 - 按钮改名并重排：「保存配置（不重启）」「放弃修改并重新读取」「保存并重启 HAOS」；
   明确说明只作用于 HAOS 配置，界面设置立即生效。

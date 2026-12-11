@@ -27,13 +27,11 @@
             android:src="@drawable/ic_arrow_back" />
 
         <TextView
+            style="@style/PageTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:text="高级设置"
-            android:textSize="18sp"
-            android:textStyle="bold"
-            android:textColor="@color/text_primary" />
+            android:text="高级设置" />
     </LinearLayout>
 
     <View
@@ -138,12 +136,11 @@
                 </LinearLayout>
 
                 <TextView
+                    style="@style/CardValueStrong"
                     android:id="@+id/tvDiagSummary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
                     android:textColor="@color/text_secondary" />
 
                 <LinearLayout

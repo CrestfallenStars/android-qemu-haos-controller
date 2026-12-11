@@ -25,16 +25,16 @@
                 android:gravity="center_vertical">
 
                 <TextView
+                    style="@style/StatusTitle"
                     android:id="@+id/tvState"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="读取中…"
-                    android:textSize="22sp"
-                    android:textStyle="bold"
                     android:textColor="@color/text_secondary" />
 
                 <TextView
+                    style="@style/PillText"
                     android:id="@+id/tvHaBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -44,8 +44,6 @@
                     android:paddingBottom="5dp"
                     android:background="@drawable/bg_pill_idle"
                     android:text="HA —"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
                     android:textColor="@color/text_secondary" />
             </LinearLayout>
 
@@ -308,6 +306,7 @@
                 android:gravity="center_vertical">
 
                 <TextView
+                    style="@style/PillText"
                     android:id="@+id/tvMemState"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -317,8 +316,6 @@
                     android:paddingBottom="5dp"
                     android:background="@drawable/bg_pill_idle"
                     android:text="—"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
                     android:textColor="@color/text_secondary" />
 
                 <TextView

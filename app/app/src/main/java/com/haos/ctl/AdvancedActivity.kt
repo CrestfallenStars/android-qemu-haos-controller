@@ -265,7 +265,7 @@ class AdvancedActivity : BaseActivity() {
         box.addView(TextView(this).apply {
             text = "● $title"
             textSize = 13f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextAppearance(this@AdvancedActivity, R.style.TextWeightSemiBold)
             setTextColor(toneColor)
         })
         if (detail.isNotBlank()) {
