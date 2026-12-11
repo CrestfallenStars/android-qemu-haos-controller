@@ -16,21 +16,20 @@
         android:paddingBottom="12dp"
         android:background="@color/surface">
 
-        <TextView
+        <ImageButton
             android:id="@+id/btnBack"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_back_button"
+            android:contentDescription="返回"
             android:padding="8dp"
-            android:text="← 返回"
-            android:textSize="14sp"
-            android:textColor="@color/primary"
-            android:clickable="true"
-            android:focusable="true" />
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_arrow_back" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="10dp"
             android:text="高级设置"
             android:textSize="18sp"
             android:textStyle="bold"
@@ -104,42 +103,76 @@
                     style="@style/CardTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="网络与插件诊断" />
+                    android:text="网络与解析诊断" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="只读：统计最近串口日志里的 DNS/PTR 错误和 Haier 命中，并检查 HA/QEMU/mDNS/端口；不写入 guest，串口忙时也可用。"
+                    android:text="排查访问不到域名、内部名称（homeassistant / supervisor / add-on）解析失败、DNS 超时、反向解析噪声，以及自定义集成报错。不是 Haier 专用。\n\n快速诊断：只读宿主串口日志与端口，并探测手机 DNS 上游，不影响运行。\n深入诊断：额外通过 guest 串口读取 Supervisor DNS 配置（ha dns info / dns.json / coredns.json）并在 homeassistant 容器内测试解析；串口被占用时会失败，但不影响 HA。"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
-                <Button
-                    android:id="@+id/btnDiagRun"
-                    style="@style/PrimaryButton"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="运行网络诊断" />
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnDiagRun"
+                        style="@style/PrimaryButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="快速诊断" />
+
+                    <Button
+                        android:id="@+id/btnDiagDeep"
+                        style="@style/SoftButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:text="深入诊断" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tvDiagSummary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:textSize="13sp"
+                    android:layout_marginTop="10dp"
+                    android:textSize="14sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_secondary" />
+
+                <LinearLayout
+                    android:id="@+id/llDiagFindings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+
+                <Button
+                    android:id="@+id/btnDiagDetail"
+                    style="@style/LinkButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textSize="12sp"
+                    android:visibility="gone"
+                    android:text="显示详细数据" />
 
                 <TextView
                     android:id="@+id/tvDiagReport"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="4dp"
                     android:fontFamily="monospace"
-                    android:textSize="11sp"
-                    android:textColor="@color/text_primary"
-                    android:textIsSelectable="true" />
+                    android:textSize="10sp"
+                    android:textColor="@color/text_secondary"
+                    android:textIsSelectable="true"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <LinearLayout

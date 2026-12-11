@@ -10,6 +10,21 @@
         android:orientation="vertical"
         android:padding="16dp">
 
+        <TextView
+            style="@style/SectionHeader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="HAOS 运行配置" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:paddingStart="4dp"
+            android:text="以下设置影响 QEMU 与 HAOS，修改后需要保存；界面与工具设置在下方单独分区，立即生效。"
+            android:textSize="11sp"
+            android:textColor="@color/text_secondary" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -28,7 +43,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="运行参数（重启 QEMU 后生效）" />
+                    android:text="运行参数（重启 HAOS 后生效）" />
 
                 <Button
                     android:id="@+id/btnResetDefaults"
@@ -115,7 +130,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="推荐 icount shift=3 + 单线程；关闭或改错可能导致定时器异常、CPU 占用异常。修改后点下方「保存到配置」，重启 QEMU 后生效。"
+                android:text="推荐 icount shift=3 + 单线程；关闭或改错可能导致定时器异常、CPU 占用异常。修改后点下方「保存配置（不重启）」，重启 HAOS 后生效。"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary" />
         </LinearLayout>
@@ -164,41 +179,13 @@
                 style="@style/CardTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="界面显示" />
-
-            <CheckBox
-                android:id="@+id/cbMemIndicator"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="显示内存状态指示（宽松 / 一般 / 紧张）" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="关闭后首页只保留 QEMU/手机的内存与 swap 数值，不显示三档颜色和性能提示。立即生效，不需要保存到配置。"
-                android:textSize="11sp"
-                android:textColor="@color/text_secondary" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:background="@drawable/bg_card">
-
-            <TextView
-                style="@style/CardTitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
                 android:text="端口转发（hostfwd）" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="在独立页面中查看和编辑；默认只读，点「编辑」后才显示启停和删除。修改保存后需重启 QEMU 生效。"
+                android:text="在独立页面中查看和编辑；默认只读，点「编辑」后才显示启停和删除。在端口页保存后写入 app.config.json，重启 HAOS 后生效。"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary" />
 
@@ -232,13 +219,123 @@
                 style="@style/CardTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:text="保存运行配置" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="这些按钮只作用于上方 HAOS 运行配置（内存 / CPU / 启动项 / 端口），不会改动界面设置。界面设置会立即生效，不需要保存。"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary" />
+
+            <Button
+                android:id="@+id/btnSave"
+                style="@style/PrimaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="保存配置（不重启）" />
+
+            <Button
+                android:id="@+id/btnReload"
+                style="@style/SoftButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="放弃修改并重新读取" />
+
+            <Button
+                android:id="@+id/btnSaveRestart"
+                style="@style/DangerButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="保存并重启 HAOS" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="「保存配置（不重启）」只写入 app.config.json，重启 HAOS 后生效；「放弃修改并重新读取」会丢弃未保存的改动并重新从手机读取配置；「保存并重启 HAOS」会立即中断 HA，约 10–20 分钟恢复。"
+                android:textSize="11sp"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:id="@+id/tvSettingsMsg"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary"
+                android:textIsSelectable="true" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/SectionHeader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="应用与工具" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:paddingStart="4dp"
+            android:text="只影响 App 本身或提供诊断工具，不需要保存到 HAOS 配置。"
+            android:textSize="11sp"
+            android:textColor="@color/text_secondary" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                style="@style/CardTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="界面设置" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="主题（跟随系统 / 浅色 / 深色）、内置字体与跟随系统字体、首页内存状态指示。这些是界面偏好，立即生效，不写入 app.config.json。"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary" />
+
+            <Button
+                android:id="@+id/btnOpenAppearance"
+                style="@style/SoftButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="管理界面设置" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                style="@style/CardTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:text="高级设置（不常用）" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="环境自检、电池优化白名单、QEMU monitor 命令等，进入独立页面并附有说明。"
+                android:text="环境自检、电池优化白名单、QEMU monitor 命令、虚拟磁盘、mDNS 服务表、网络与解析诊断等，进入独立页面并附有说明。"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary" />
 
@@ -250,63 +347,6 @@
                 android:layout_marginTop="8dp"
                 android:text="进入高级设置" />
         </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="「保存到配置」只写入 app.config.json，不会重启 QEMU；「重新载入配置」会丢弃未保存的修改。"
-            android:textSize="11sp"
-            android:textColor="@color/text_secondary" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnReload"
-                style="@style/SoftButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="重新载入配置" />
-
-            <Button
-                android:id="@+id/btnSave"
-                style="@style/PrimaryButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:text="保存到配置" />
-        </LinearLayout>
-
-        <Button
-            android:id="@+id/btnSaveRestart"
-            style="@style/DangerButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="保存并重启 QEMU" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="重启会中断 HA，约 10–20 分钟恢复。"
-            android:textSize="11sp"
-            android:textColor="@color/text_secondary" />
-
-        <TextView
-            android:id="@+id/tvSettingsMsg"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textSize="12sp"
-            android:textColor="@color/text_secondary"
-            android:textIsSelectable="true" />
 
         <View
             android:layout_width="match_parent"

@@ -1,6 +1,5 @@
 package com.haos.ctl
 
-import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.Uri
@@ -173,8 +172,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
     }
 
     private fun renderMemState(st: Status, swapUsed: Int) {
-        val show = requireContext().getSharedPreferences("ui", Context.MODE_PRIVATE)
-            .getBoolean("show_memory_indicator", true)
+        val show = UiPrefs.showMemoryIndicator(requireContext())
         if (!show || !st.qemuRunning) {
             llMemState.visibility = View.GONE
             return

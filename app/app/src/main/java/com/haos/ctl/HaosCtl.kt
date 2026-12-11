@@ -59,7 +59,12 @@ object HaosCtl {
     fun diskInfo(): RootShell.Result = RootShell.ctl("disk", "info", timeoutSec = 60)
     fun diskTrim(): RootShell.Result = RootShell.ctl("disk", "trim", timeoutSec = 180)
 
-    fun diagNetwork(): RootShell.Result = RootShell.ctl("diag", "network", timeoutSec = 60)
+    fun diagNetwork(deep: Boolean = false): RootShell.Result =
+        if (deep) {
+            RootShell.ctl("diag", "network", "--deep", timeoutSec = 180)
+        } else {
+            RootShell.ctl("diag", "network", timeoutSec = 60)
+        }
 
     fun swapOn(): RootShell.Result = RootShell.ctl("swap", "on", timeoutSec = 120)
     fun protectOn(): RootShell.Result = RootShell.ctl("protect", "on")

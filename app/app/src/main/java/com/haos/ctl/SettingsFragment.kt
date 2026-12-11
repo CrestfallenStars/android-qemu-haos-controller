@@ -1,6 +1,5 @@
 package com.haos.ctl
 
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -29,7 +28,6 @@ class SettingsFragment : Fragment() {
     private lateinit var cbKeepAwake: CheckBox
     private lateinit var cbSshd: CheckBox
     private lateinit var cbResetTry: CheckBox
-    private lateinit var cbMemIndicator: CheckBox
     private lateinit var tvPortsSummary: TextView
     private lateinit var tvSettingsMsg: TextView
 
@@ -51,7 +49,6 @@ class SettingsFragment : Fragment() {
         cbKeepAwake = view.findViewById(R.id.cbKeepAwake)
         cbSshd = view.findViewById(R.id.cbSshd)
         cbResetTry = view.findViewById(R.id.cbResetTry)
-        cbMemIndicator = view.findViewById(R.id.cbMemIndicator)
         tvPortsSummary = view.findViewById(R.id.tvPortsSummary)
         tvSettingsMsg = view.findViewById(R.id.tvSettingsMsg)
 
@@ -63,15 +60,12 @@ class SettingsFragment : Fragment() {
         view.findViewById<Button>(R.id.btnOpenAdvanced).setOnClickListener {
             startActivity(Intent(requireContext(), AdvancedActivity::class.java))
         }
+        view.findViewById<Button>(R.id.btnOpenAppearance).setOnClickListener {
+            startActivity(Intent(requireContext(), AppearanceActivity::class.java))
+        }
         view.findViewById<Button>(R.id.btnReload).setOnClickListener { loadConfig() }
         view.findViewById<Button>(R.id.btnSave).setOnClickListener { save(restart = false) }
         view.findViewById<Button>(R.id.btnSaveRestart).setOnClickListener { save(restart = true) }
-
-        val uiPrefs = requireContext().getSharedPreferences("ui", Context.MODE_PRIVATE)
-        cbMemIndicator.isChecked = uiPrefs.getBoolean("show_memory_indicator", true)
-        cbMemIndicator.setOnCheckedChangeListener { _, checked ->
-            uiPrefs.edit().putBoolean("show_memory_indicator", checked).apply()
-        }
 
         loadConfig()
     }
@@ -153,7 +147,7 @@ class SettingsFragment : Fragment() {
             .setMessage(
                 "将把运行参数恢复为推荐值：\n" +
                     "内存 2048 MB、vCPU 1、cortex-a76、icount shift=3、单线程、swap 2048 MB。\n\n" +
-                    "端口、启动开关和其他设置不变；点「保存到配置」后生效。"
+                    "端口、启动开关和其他设置不变；点「保存配置（不重启）」后生效。"
             )
             .setNegativeButton("取消", null)
             .setPositiveButton("恢复") { _, _ ->
@@ -163,7 +157,7 @@ class SettingsFragment : Fragment() {
                 setChoices(spIcount, icountChoices(), "shift=3")
                 setChoices(spAccel, accelChoices(), "tcg,thread=single,tb-size=512")
                 setChoices(spSwap, swapChoices(), "2048")
-                tvSettingsMsg.text = "已恢复默认运行参数；点「保存到配置」后生效。"
+                tvSettingsMsg.text = "已恢复默认运行参数；点「保存配置（不重启）」后生效。"
             }
             .show()
     }
@@ -198,15 +192,15 @@ class SettingsFragment : Fragment() {
             return
         }
         AlertDialog.Builder(requireContext())
-            .setTitle("保存并重启 QEMU")
-            .setMessage("HA 会下线，约 10–20 分钟后恢复。确定继续？")
+            .setTitle("保存并重启 HAOS")
+            .setMessage("HA 会立即下线，约 10–20 分钟后恢复。确定继续？")
             .setNegativeButton("取消", null)
-            .setPositiveButton("保存并重启") { _, _ -> doSave(o, true) }
+            .setPositiveButton("保存并重启 HAOS") { _, _ -> doSave(o, true) }
             .show()
     }
 
     private fun doSave(o: JSONObject, restart: Boolean) {
-        val label = if (restart) "保存并重启" else "保存配置"
+        val label = if (restart) "保存并重启 HAOS" else "保存配置"
         val started = Actions.run(label, {
             // 端口可能在独立页面被改过：保存前用磁盘上的最新 ports，避免被旧 cfg 覆盖
             val latest = HaosCtl.configGet()
@@ -223,9 +217,9 @@ class SettingsFragment : Fragment() {
             if (!isAdded) return@run
             tvSettingsMsg.text = if (r.ok) {
                 if (restart) {
-                    "已保存到 app.config.json，并请求重启 QEMU；HA 会在约 10–20 分钟后恢复。"
+                    "已保存到 app.config.json，并已请求重启 HAOS；HA 会在约 10–20 分钟后恢复。"
                 } else {
-                    "已保存到 app.config.json；重启 QEMU 后生效。"
+                    "已保存到 app.config.json；重启 HAOS 后生效。"
                 }
             } else {
                 "$label 失败 rc=${r.code}\n" + r.text()

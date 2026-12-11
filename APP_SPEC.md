@@ -118,12 +118,14 @@
   - 保持唤醒（阻止 CPU 休眠，会增加耗电）；
   - 启动时拉起 sshd（默认 8022，便于远程维护）；
   - 启动前重置 A_TRY（失败计数；关闭则保留，达到 3 次进入救援模式）。
-- 界面显示：开关「显示内存状态指示（宽松 / 一般 / 紧张）」；关闭后首页只保留数值。
-  这是 UI 偏好，存 SharedPreferences `ui`，立即生效，不写入 `app.config.json`。
+- 界面设置：入口进入独立 AppearanceActivity（主题、字体、首页内存指示）。这些是 UI 偏好，
+  存 SharedPreferences `ui`，立即生效，不写入 `app.config.json`。
 - 端口转发：只显示摘要（共 N 条 / M 条启用）和「管理端口转发」入口；编辑在独立 PortsActivity。
-- 高级设置：入口进入独立 AdvancedActivity（环境自检 / 电池白名单 / HMP / mDNS 服务表）。
-- 底部说明：「重新载入配置」丢弃未保存修改；「保存到配置」只写 `app.config.json`；
-  「保存并重启 QEMU」会二次确认并中断 HA。
+- 高级设置：入口进入独立 AdvancedActivity（环境自检 / 电池白名单 / HMP / mDNS 服务表 / 磁盘 / 诊断）。
+- 页面分区：上半部分「HAOS 运行配置」（运行参数 / 启动与保活 / 端口转发 + 保存卡），
+  下半部分「应用与工具」（界面设置 / 高级设置）。保存按钮只作用于 HAOS 配置：
+  「保存配置（不重启）」只写 `app.config.json`；「放弃修改并重新读取」丢弃未保存修改；
+  「保存并重启 HAOS」会二次确认并中断 HA。
 
 ### 5.3 Ports（独立二级页 PortsActivity）
 - 设置页点「管理端口转发」进入；默认**只读**，每条规则是独立白底圆角卡片：
@@ -178,9 +180,26 @@
 - 虚拟磁盘：显示 raw 稀疏镜像信息（格式 / 虚拟容量 / 实际占用 / 手机剩余 / `discard=unmap`）；
   「回收未使用空间」在线执行 guest `fstrim`，不需要停 QEMU。
   若实际占用不降，说明空闲块本来就是稀疏空洞；只有先删除 guest 内的数据，再回收才会缩小镜像。
-- 网络与插件诊断：**宿主侧只读**。统计最近 300 KB 串口日志中的 DNS/PTR 错误、Haier 命中，
-  并检查 HA UI / QEMU / mDNS / 端口状态；结论分正常（绿）/ 注意（琥珀）/ 异常（红）。
-  不写 guest、不重启服务，串口忙时仍可用。
+- 网络与解析诊断：**不是 Haier 专用**，排查访问不到域名、内部名称（homeassistant / supervisor /
+  add-on）解析失败、DNS 超时、反向解析噪声与自定义集成报错。
+  - 快速诊断：宿主只读，分类统计 SERVFAIL / 超时 / NXDOMAIN / PTR / 内部名称 / 自定义集成，
+    提取 Top 名称，并探测手机当前 DNS 上游。
+  - 深入诊断：通过 guest 串口读取 `ha dns info`、`/etc/resolv.conf`、容器状态，并在
+    homeassistant 容器内测试 `homeassistant` / `supervisor` / `example.com` 解析；
+    串口被占用时会失败，但不影响 HA。
+  - 结论以 FINDING（绿 / 蓝 / 琥珀 / 红）+ 建议展示，可展开原始数据；不写 guest、不重启服务。
+
+### 5.7 Appearance（独立二级页 AppearanceActivity）
+- 主题：跟随系统 / 浅色 / 深色；DayNight + `values-night`，状态栏/导航栏同步。
+- 字体：默认使用内置 **Noto Sans SC**（OFL，可变字体，`wght 400`），覆盖简体中文、
+  拉丁字母、希腊/西里尔字母与常用符号；其它文字由系统字体回退。
+  开关「跟随系统字体」切换回设备默认字体。
+- 字体缩放：开关「跟随系统字体缩放」默认开启，App 内字号跟随系统 `fontScale`；
+  关闭后可用 80%–140% 滑条独立调整 App 内字号，不影响系统设置。
+- 首页显示：内存三档指示开关。
+- 所有界面偏好立即生效；字体/缩放变更会让页面自动 recreate。
+- TODO：优化界面字重层级以提高可读性。当前多数文本共用常规字重，
+  这是初始设计未考虑字重层级导致的；后续应按标题/正文/数值/标签分别选用字重。
 
 ---
 
@@ -229,7 +248,9 @@ Runtime.getRuntime().exec(arrayOf("su", "-c", "$HAOSCTL status --json"))
 ## 8. 数据与配置
 
 ### 8.1 App 设置
-- SharedPreferences/DataStore 保存 UI 偏好；当前 `ui` 里有 `show_memory_indicator`（是否显示三档内存指示）。
+- SharedPreferences `ui` 保存 UI 偏好：`theme_mode`（system/light/dark）、
+  `follow_system_font`、`follow_system_font_scale`、`font_scale`、
+  `font_generation`、`show_memory_indicator`。
 - 业务配置统一放 Termux 侧 `app.config.json`（App 通过 `haosctl config get/set` 读写），保证脚本/App 单一事实源。
 - 状态 JSON 的 `qemu.swap_mb` 来自 `/proc/<pid>/status` 的 `VmSwap:`，App 首页直接展示。
 
@@ -248,7 +269,7 @@ Runtime.getRuntime().exec(arrayOf("su", "-c", "$HAOSCTL status --json"))
   ```
   # type|instance|port|md|id|c#|s#|ff|ci|sf|sh
   _hap._tcp.local.|HASS Bridge EXAMPLE1._hap._tcp.local.|21064|HASS Bridge|AA:BB:CC:DD:EE:FF|50|1|0|2|0|EXAMPLE_TXT_1
-  _hap._tcp.local.|HASS Bridge EXAMPLE2._hap._tcp.local.|21065|HASS Bridge EXAMPLE|AA:BB:CC:DD:EE:FF|14|1|0|2|0|EXAMPLE_TXT_2
+  _hap._tcp.local.|HASS Bridge EXAMPLE2._hap._tcp.local.|21065|HASS Bridge QW|AA:BB:CC:00:11:22|14|1|0|2|0|EXAMPLE_TXT_2
   ```
 - App 保存后调用 `haosctl mdns reload`。
 - C 端需从硬编码改为读该文件（见 `TERMUX_CONTRACT.md`）。
