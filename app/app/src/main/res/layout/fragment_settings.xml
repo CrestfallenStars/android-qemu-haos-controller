@@ -1,0 +1,315 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="运行参数（重启 QEMU 后生效）" />
+
+                <Button
+                    android:id="@+id/btnResetDefaults"
+                    style="@style/LinkButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="12sp"
+                    android:text="恢复默认" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="内存 (MB)" />
+                <Spinner android:id="@+id/spMem" android:layout_width="180dp"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="vCPU 数量 (smp)" />
+                <Spinner android:id="@+id/spSmp" android:layout_width="180dp"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="CPU 型号" />
+                <Spinner android:id="@+id/spCpu" android:layout_width="180dp"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="icount（时间基准）" />
+                <Spinner android:id="@+id/spIcount" android:layout_width="180dp"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="线程模型 / 加速" />
+                <Spinner android:id="@+id/spAccel" android:layout_width="180dp"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="swap (MB)" />
+                <Spinner android:id="@+id/spSwap" android:layout_width="180dp"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="推荐 icount shift=3 + 单线程；关闭或改错可能导致定时器异常、CPU 占用异常。修改后点下方「保存到配置」，重启 QEMU 后生效。"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                style="@style/CardTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="启动与保活" />
+
+            <CheckBox android:id="@+id/cbAutostart" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:text="开机自动启动 HAOS" />
+            <CheckBox android:id="@+id/cbKeepAwake" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:text="保持唤醒（阻止 CPU 休眠）" />
+            <CheckBox android:id="@+id/cbSshd" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:text="启动时拉起 sshd（SSH 维护）" />
+            <CheckBox android:id="@+id/cbResetTry" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:text="启动前重置 A_TRY（失败计数）" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="• 开机自动启动：需要安装 Termux:Boot，并在系统设置中允许它自启动；否则手机重启后不会自动拉起 HAOS。\n• 保持唤醒：前台服务持有 CPU 唤醒锁，减少锁屏/息屏后后台被休眠；会增加耗电。\n• 启动时拉起 sshd：同时启动 Termux 的 SSH 服务（默认 8022），便于远程维护。\n• 启动前重置 A_TRY：每次启动前把连续启动尝试计数归零；关闭则保留计数，达到 3 次会进入救援模式。"
+                android:textSize="11sp"
+                android:textColor="@color/text_secondary" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                style="@style/CardTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="界面显示" />
+
+            <CheckBox
+                android:id="@+id/cbMemIndicator"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="显示内存状态指示（宽松 / 一般 / 紧张）" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="关闭后首页只保留 QEMU/手机的内存与 swap 数值，不显示三档颜色和性能提示。立即生效，不需要保存到配置。"
+                android:textSize="11sp"
+                android:textColor="@color/text_secondary" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                style="@style/CardTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="端口转发（hostfwd）" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="在独立页面中查看和编辑；默认只读，点「编辑」后才显示启停和删除。修改保存后需重启 QEMU 生效。"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:id="@+id/tvPortsSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="13sp"
+                android:textColor="@color/text_primary"
+                android:text="读取中…" />
+
+            <Button
+                android:id="@+id/btnOpenPorts"
+                style="@style/SoftButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="管理端口转发" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                style="@style/CardTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="高级设置（不常用）" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="环境自检、电池优化白名单、QEMU monitor 命令等，进入独立页面并附有说明。"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary" />
+
+            <Button
+                android:id="@+id/btnOpenAdvanced"
+                style="@style/SoftButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="进入高级设置" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="「保存到配置」只写入 app.config.json，不会重启 QEMU；「重新载入配置」会丢弃未保存的修改。"
+            android:textSize="11sp"
+            android:textColor="@color/text_secondary" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnReload"
+                style="@style/SoftButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="重新载入配置" />
+
+            <Button
+                android:id="@+id/btnSave"
+                style="@style/PrimaryButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="保存到配置" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnSaveRestart"
+            style="@style/DangerButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="保存并重启 QEMU" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="重启会中断 HA，约 10–20 分钟恢复。"
+            android:textSize="11sp"
+            android:textColor="@color/text_secondary" />
+
+        <TextView
+            android:id="@+id/tvSettingsMsg"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textSize="12sp"
+            android:textColor="@color/text_secondary"
+            android:textIsSelectable="true" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="8dp" />
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,316 @@
+package com.haos.ctl
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.net.Uri
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.Fragment
+
+class DashboardFragment : Fragment(), StatusStore.Listener {
+
+    private lateinit var tvState: TextView
+    private lateinit var tvHaBadge: TextView
+    private lateinit var tvSub: TextView
+    private lateinit var tvInfoGuestUp: TextView
+    private lateinit var tvInfoPid: TextView
+    private lateinit var tvInfoCpu: TextView
+    private lateinit var tvInfoRss: TextView
+    private lateinit var tvInfoHa: TextView
+    private lateinit var tvInfoSshd: TextView
+    private lateinit var tvInfoMdns: TextView
+    private lateinit var tvInfoPorts: TextView
+    private lateinit var tvInfoSwap: TextView
+    private lateinit var tvPhoneSwap: TextView
+    private lateinit var llMemState: View
+    private lateinit var tvMemState: TextView
+    private lateinit var tvMemHint: TextView
+    private lateinit var pbBusy: ProgressBar
+    private lateinit var btnToggle: Button
+    private lateinit var btnStatusRefresh: Button
+    private lateinit var tvAction: TextView
+    private lateinit var tvMem: TextView
+    private lateinit var tvDisk: TextView
+    private lateinit var tvImage: TextView
+    private lateinit var tvBoot: TextView
+    private lateinit var tvNet: TextView
+
+    private var actionBusy = false
+
+    override fun onCreateView(
+        inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
+    ): View = inflater.inflate(R.layout.fragment_dashboard, container, false)
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        tvState = view.findViewById(R.id.tvState)
+        tvHaBadge = view.findViewById(R.id.tvHaBadge)
+        tvSub = view.findViewById(R.id.tvSub)
+        tvInfoGuestUp = view.findViewById(R.id.tvInfoGuestUp)
+        tvInfoPid = view.findViewById(R.id.tvInfoPid)
+        tvInfoCpu = view.findViewById(R.id.tvInfoCpu)
+        tvInfoRss = view.findViewById(R.id.tvInfoRss)
+        tvInfoHa = view.findViewById(R.id.tvInfoHa)
+        tvInfoSshd = view.findViewById(R.id.tvInfoSshd)
+        tvInfoMdns = view.findViewById(R.id.tvInfoMdns)
+        tvInfoPorts = view.findViewById(R.id.tvInfoPorts)
+        tvInfoSwap = view.findViewById(R.id.tvInfoSwap)
+        tvPhoneSwap = view.findViewById(R.id.tvPhoneSwap)
+        llMemState = view.findViewById(R.id.llMemState)
+        tvMemState = view.findViewById(R.id.tvMemState)
+        tvMemHint = view.findViewById(R.id.tvMemHint)
+        pbBusy = view.findViewById(R.id.pbBusy)
+        btnToggle = view.findViewById(R.id.btnToggle)
+        btnStatusRefresh = view.findViewById(R.id.btnStatusRefresh)
+        tvAction = view.findViewById(R.id.tvAction)
+        btnStatusRefresh.setOnClickListener {
+            btnStatusRefresh.text = "刷新中…"
+            StatusStore.refresh()
+        }
+        tvMem = view.findViewById(R.id.tvMem)
+        tvDisk = view.findViewById(R.id.tvDisk)
+        tvImage = view.findViewById(R.id.tvImage)
+        tvBoot = view.findViewById(R.id.tvBoot)
+        tvNet = view.findViewById(R.id.tvNet)
+
+        btnToggle.setOnClickListener { toggle() }
+        view.findViewById<Button>(R.id.btnOpenUi).setOnClickListener { openUi() }
+        view.findViewById<Button>(R.id.btnRestart).setOnClickListener {
+            confirm("重启 HAOS", "通过 QEMU monitor 强制复位，HA 约需 10–20 分钟恢复。", "重启") {
+                runAction("重启") { HaosCtl.restart() }
+            }
+        }
+        view.findViewById<Button>(R.id.btnReset).setOnClickListener {
+            confirm("强制复位", "等价于 monitor system_reset，会中断当前 HA 会话。", "复位") {
+                runAction("强制复位") { HaosCtl.reset() }
+            }
+        }
+        render(StatusStore.latest())
+    }
+
+    override fun onStart() {
+        super.onStart()
+        StatusStore.addListener(this)
+    }
+
+    override fun onStop() {
+        StatusStore.removeListener(this)
+        super.onStop()
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden) render(StatusStore.latest())
+    }
+
+    override fun onStatus(s: StatusStore.Snapshot) {
+        if (isAdded) render(s)
+    }
+
+    private fun render(s: StatusStore.Snapshot) {
+        val st = s.status
+        val phase = StatusPhase.of(st, s.error, s.uiFailStreak)
+
+        tvState.text = phase.label
+        tvState.setTextColor(toneColor(phase.tone))
+        tvSub.text = phase.hint
+        tvSub.visibility = if (phase.hint.isBlank()) View.GONE else View.VISIBLE
+        btnStatusRefresh.text = "立即刷新"
+
+        if (st == null) {
+            tvHaBadge.text = "HA —"
+            haPill(tvHaBadge, 0)
+            clearGrid()
+            if (!actionBusy) pbBusy.visibility = if (s.loading) View.VISIBLE else View.GONE
+            return
+        }
+
+        if (!actionBusy) pbBusy.visibility = View.GONE
+
+        tvHaBadge.text = "HA ${st.uiHttp}"
+        haPill(tvHaBadge, st.uiHttp)
+
+        tvInfoGuestUp.text = phase.uptime.ifBlank { "—" }
+        tvInfoPid.text = if (st.qemuRunning) st.qemuPid.toString() else "—"
+        tvInfoCpu.text = if (st.qemuRunning) "${st.cpuPct}%" else "—"
+        tvInfoRss.text = if (st.qemuRunning) "${st.rssMb} MB" else "—"
+        tvInfoHa.text = when {
+            !st.qemuRunning -> "—"
+            st.uiHttp == 0 -> "无响应"
+            else -> st.uiHttp.toString()
+        }
+        tvInfoSshd.text = if (st.sshdRunning) "运行" else "停止"
+
+        tvInfoMdns.text = if (st.mdnsRunning) "运行 · ${st.mdnsServices} 条" else "已停止"
+        val listening = st.ports.count { it.listening }
+        tvInfoPorts.text = if (st.ports.isEmpty()) "—" else "$listening/${st.ports.size} 可达"
+        val swapUsed = (st.swapTotalMb - st.swapFreeMb).coerceAtLeast(0)
+        tvInfoSwap.text = if (st.qemuRunning) "${st.qemuSwapMb} MB" else "—"
+        tvPhoneSwap.text = if (st.swapTotalMb <= 0) {
+            "未启用"
+        } else {
+            "${Labels.gb(swapUsed)} / ${Labels.gb(st.swapTotalMb)} GB"
+        }
+        renderMemState(st, swapUsed)
+
+        btnToggle.text = if (st.qemuRunning) "停止" else "启动"
+        btnToggle.backgroundTintList = ColorStateList.valueOf(
+            color(if (st.qemuRunning) R.color.warn else R.color.primary)
+        )
+
+        tvMem.text = "可用 ${st.memAvailMb} / 总 ${st.memTotalMb} MB"
+        tvDisk.text = "${st.diskFreeMb} MB"
+        tvImage.text = "${st.imageMb} MB"
+        tvBoot.text = "${st.rounds} 轮 · 重启 ${st.reboots} 次 · A_TRY ${if (st.aTry < 0) "n/a" else st.aTry}"
+        tvNet.text = st.lanIp
+    }
+
+    private fun renderMemState(st: Status, swapUsed: Int) {
+        val show = requireContext().getSharedPreferences("ui", Context.MODE_PRIVATE)
+            .getBoolean("show_memory_indicator", true)
+        if (!show || !st.qemuRunning) {
+            llMemState.visibility = View.GONE
+            return
+        }
+        llMemState.visibility = View.VISIBLE
+
+        val availPct = if (st.memTotalMb > 0) st.memAvailMb * 100 / st.memTotalMb else 0
+        val swapPct = if (st.swapTotalMb > 0) swapUsed * 100 / st.swapTotalMb else 0
+        val tight = availPct < 12 || swapPct >= 60 || st.qemuSwapMb >= 768
+        val normal = availPct < 25 || swapPct >= 30 || st.qemuSwapMb >= 256
+
+        when {
+            tight -> {
+                tvMemState.text = "内存紧张"
+                tvMemState.setBackgroundResource(R.drawable.bg_pill_bad)
+                tvMemState.setTextColor(color(R.color.warn))
+                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；手机可用 ${st.memAvailMb} MB，" +
+                    "swap 已用 $swapPct%。性能可能下降。"
+                tvMemHint.setTextColor(color(R.color.warn))
+            }
+            normal -> {
+                tvMemState.text = "状况一般"
+                tvMemState.setBackgroundResource(R.drawable.bg_pill_caution)
+                tvMemState.setTextColor(color(R.color.caution))
+                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；内存尚可，但 swap 已开始使用。"
+                tvMemHint.setTextColor(color(R.color.caution))
+            }
+            else -> {
+                tvMemState.text = "内存宽松"
+                tvMemState.setBackgroundResource(R.drawable.bg_pill_ok)
+                tvMemState.setTextColor(color(R.color.ok))
+                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；手机可用 ${st.memAvailMb} MB，内存宽松。"
+                tvMemHint.setTextColor(color(R.color.text_secondary))
+            }
+        }
+    }
+
+    private fun clearGrid() {
+        for (v in listOf(
+            tvInfoGuestUp, tvInfoPid, tvInfoCpu, tvInfoRss, tvInfoHa, tvInfoSshd,
+            tvInfoMdns, tvInfoPorts, tvInfoSwap, tvPhoneSwap
+        )) {
+            v.text = "—"
+        }
+        llMemState.visibility = View.GONE
+        tvMem.text = "—"
+        tvDisk.text = "—"
+        tvImage.text = "—"
+        tvBoot.text = "—"
+        tvNet.text = "—"
+    }
+
+    private fun toggle() {
+        val st = StatusStore.latest().status
+        if (st?.qemuRunning == true) {
+            confirm("停止 HAOS", "HA 会下线。QEMU 进程会被关闭。", "停止") {
+                runAction("停止") { HaosCtl.stop(false) }
+            }
+        } else {
+            runAction("启动") { HaosCtl.start() }
+        }
+    }
+
+    private fun openUi() {
+        val st = StatusStore.latest().status
+        val ip = st?.lanIp?.takeIf { it.isNotBlank() } ?: "192.168.1.100"
+        val port = st?.uiPort ?: 8123
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$ip:$port/")))
+        } catch (e: Exception) {
+            tvAction.text = "无法打开浏览器：${e.message}"
+        }
+    }
+
+    private fun runAction(
+        label: String,
+        formatter: ((RootShell.Result) -> String)? = null,
+        block: () -> RootShell.Result
+    ) {
+        val started = Actions.run(label, block) { r ->
+            actionBusy = false
+            pbBusy.visibility = View.GONE
+            tvAction.text = formatter?.invoke(r) ?: formatResult(label, r)
+            StatusStore.refresh()
+        }
+        if (!started) {
+            tvAction.text = "有操作正在执行，请稍候"
+            return
+        }
+        actionBusy = true
+        pbBusy.visibility = View.VISIBLE
+        tvAction.text = if (label == "自动探测") {
+            "自动探测中（约 30–60 秒）…"
+        } else {
+            "$label 执行中…"
+        }
+    }
+
+    private fun formatResult(label: String, r: RootShell.Result): String {
+        if (!r.ok) return "$label 失败 rc=${r.code}\n" + r.text()
+        val out = r.out.trim()
+        return if (out.isEmpty()) "$label 完成" else "$label 完成\n" + out.take(4000)
+    }
+
+    private fun confirm(title: String, message: String, positive: String, action: () -> Unit) {
+        AlertDialog.Builder(requireContext())
+            .setTitle(title)
+            .setMessage(message)
+            .setNegativeButton("取消", null)
+            .setPositiveButton(positive) { _, _ -> action() }
+            .show()
+    }
+
+    private fun haPill(tv: TextView, uiHttp: Int) {
+        when {
+            uiHttp in 200..399 -> {
+                tv.setBackgroundResource(R.drawable.bg_pill_ok)
+                tv.setTextColor(color(R.color.ok))
+            }
+            uiHttp == 0 -> {
+                tv.setBackgroundResource(R.drawable.bg_pill_idle)
+                tv.setTextColor(color(R.color.text_secondary))
+            }
+            else -> {
+                tv.setBackgroundResource(R.drawable.bg_pill_bad)
+                tv.setTextColor(color(R.color.warn))
+            }
+        }
+    }
+
+    private fun toneColor(tone: StatusPhase.Tone): Int = when (tone) {
+        StatusPhase.Tone.OK -> color(R.color.ok)
+        StatusPhase.Tone.INFO -> color(R.color.primary)
+        StatusPhase.Tone.WARN -> color(R.color.warn)
+        StatusPhase.Tone.IDLE -> color(R.color.text_secondary)
+    }
+
+    private fun color(res: Int): Int = ContextCompat.getColor(requireContext(), res)
+}
