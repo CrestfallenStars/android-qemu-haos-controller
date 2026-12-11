@@ -111,15 +111,17 @@
 
 ### 5.2 Settings
 - 运行参数：内存 1024–3072 MB、vCPU 1–4、CPU cortex-a76/a72/a53、icount shift=3（推荐）、
-  单线程/多线程、swap 0–3072 MB；右上「恢复默认」把运行参数恢复为
+  单线程/多线程、swap 0–3072 MB；布局为紧凑网格（内存/vCPU 与 CPU/swap 两列，
+  icount 与线程模型横排）。右上「恢复默认」把运行参数恢复为
   2048 / 1 / cortex-a76 / shift=3 / 单线程 / 2048，端口、启动开关和其他设置不变。
 - 启动与保活：
   - 开机自动启动 HAOS（需要 Termux:Boot 并获得自启动权限）；
   - 保持唤醒（阻止 CPU 休眠，会增加耗电）；
   - 启动时拉起 sshd（默认 8022，便于远程维护）；
   - 启动前重置 A_TRY（失败计数；关闭则保留，达到 3 次进入救援模式）。
-- 界面设置：入口进入独立 AppearanceActivity（主题、字体、首页内存指示）。这些是 UI 偏好，
-  存 SharedPreferences `ui`，立即生效，不写入 `app.config.json`。
+- 界面设置：入口进入独立 AppearanceActivity（主题、字体、字体缩放、首页内存指示）。
+  这些是 UI 偏好，存 SharedPreferences `ui`，立即生效，不写入 `app.config.json`；
+  字体层级使用 `wght 400/500/600/700`（正文/标签与数值/胶囊与小节/标题与状态）。
 - 端口转发：只显示摘要（共 N 条 / M 条启用）和「管理端口转发」入口；编辑在独立 PortsActivity。
 - 高级设置：入口进入独立 AdvancedActivity（环境自检 / 电池白名单 / HMP / mDNS 服务表 / 磁盘 / 诊断）。
 - 页面分区：上半部分「HAOS 运行配置」（运行参数 / 启动与保活 / 端口转发 + 保存卡），

@@ -23,12 +23,10 @@
             android:orientation="vertical">
 
             <TextView
+                style="@style/AppTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/app_name"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:textColor="@color/text_primary" />
+                android:text="@string/app_name" />
 
             <TextView
                 android:id="@+id/tvHeaderSub"
@@ -43,6 +41,7 @@
         </LinearLayout>
 
         <TextView
+            style="@style/PillText"
             android:id="@+id/tvHeaderBadge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -54,8 +53,6 @@
             android:gravity="center"
             android:background="@drawable/bg_pill_idle"
             android:text="同步中"
-            android:textSize="12sp"
-            android:textStyle="bold"
             android:textColor="@color/text_secondary" />
     </LinearLayout>
 
