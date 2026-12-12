@@ -32,6 +32,16 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
         R.id.navTextDashboard, R.id.navTextServices, R.id.navTextLogs, R.id.navTextSettings
     )
 
+    /** 未选中用空心线条，选中用实心图形。 */
+    private val iconOutline = intArrayOf(
+        R.drawable.ic_nav_overview, R.drawable.ic_nav_services,
+        R.drawable.ic_nav_logs, R.drawable.ic_nav_settings
+    )
+    private val iconFilled = intArrayOf(
+        R.drawable.ic_nav_overview_filled, R.drawable.ic_nav_services_filled,
+        R.drawable.ic_nav_logs_filled, R.drawable.ic_nav_settings_filled
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -88,8 +98,11 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
         val active = ContextCompat.getColor(this, R.color.nav_selected)
         val normal = ContextCompat.getColor(this, R.color.nav_normal)
         for (i in 0..3) {
-            val color = if (i == selected) active else normal
-            findViewById<ImageView>(iconIds[i]).setColorFilter(color)
+            val isSelected = i == selected
+            val color = if (isSelected) active else normal
+            val icon = findViewById<ImageView>(iconIds[i])
+            icon.setImageResource(if (isSelected) iconFilled[i] else iconOutline[i])
+            icon.setColorFilter(color)
             findViewById<TextView>(textIds[i]).setTextColor(color)
         }
     }

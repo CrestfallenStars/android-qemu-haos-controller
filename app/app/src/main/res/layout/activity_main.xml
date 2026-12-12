@@ -85,24 +85,27 @@
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center"
+            android:paddingTop="4dp"
             android:clickable="true"
             android:focusable="true"
             android:background="?android:attr/selectableItemBackground">
 
             <ImageView
                 android:id="@+id/navIconDashboard"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:src="@android:drawable/ic_menu_view"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:src="@drawable/ic_nav_overview"
+                android:tint="@color/nav_normal"
                 android:contentDescription="@string/tab_dashboard" />
 
             <TextView
                 android:id="@+id/navTextDashboard"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:includeFontPadding="false"
+                android:layout_marginTop="-2dp"
                 android:text="@string/tab_dashboard"
-                android:textSize="11sp" />
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -112,24 +115,27 @@
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center"
+            android:paddingTop="4dp"
             android:clickable="true"
             android:focusable="true"
             android:background="?android:attr/selectableItemBackground">
 
             <ImageView
                 android:id="@+id/navIconServices"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:src="@android:drawable/ic_menu_share"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:src="@drawable/ic_nav_services"
+                android:tint="@color/nav_normal"
                 android:contentDescription="@string/tab_services" />
 
             <TextView
                 android:id="@+id/navTextServices"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:includeFontPadding="false"
+                android:layout_marginTop="-2dp"
                 android:text="@string/tab_services"
-                android:textSize="11sp" />
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -139,24 +145,27 @@
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center"
+            android:paddingTop="4dp"
             android:clickable="true"
             android:focusable="true"
             android:background="?android:attr/selectableItemBackground">
 
             <ImageView
                 android:id="@+id/navIconLogs"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:src="@android:drawable/ic_menu_recent_history"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:src="@drawable/ic_nav_logs"
+                android:tint="@color/nav_normal"
                 android:contentDescription="@string/tab_logs" />
 
             <TextView
                 android:id="@+id/navTextLogs"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:includeFontPadding="false"
+                android:layout_marginTop="-2dp"
                 android:text="@string/tab_logs"
-                android:textSize="11sp" />
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -166,24 +175,27 @@
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center"
+            android:paddingTop="4dp"
             android:clickable="true"
             android:focusable="true"
             android:background="?android:attr/selectableItemBackground">
 
             <ImageView
                 android:id="@+id/navIconSettings"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:src="@android:drawable/ic_menu_preferences"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:src="@drawable/ic_nav_settings"
+                android:tint="@color/nav_normal"
                 android:contentDescription="@string/tab_settings" />
 
             <TextView
                 android:id="@+id/navTextSettings"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:includeFontPadding="false"
+                android:layout_marginTop="-2dp"
                 android:text="@string/tab_settings"
-                android:textSize="11sp" />
+                android:textSize="10.5sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
