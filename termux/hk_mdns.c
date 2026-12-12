@@ -1,8 +1,5 @@
 /*
- * hk_mdns.c (v2) - minimal mDNS responder driven by a TSV service table.
- *
- * Replaces the hard-coded HomeKit bridge list of v1. Same wire behaviour,
- * but services come from a file so the Android app can add/remove them.
+ * hk_mdns.c (v3) - minimal, hardened RFC 6762/6763 mDNS responder driven by a TSV service table.
  *
  * TSV format (one service per line, '|' separated, '#' comments):
  *   HomeKit (legacy, 11 fields):
@@ -10,22 +7,19 @@
  *   Generic (4 fields, any service type):
  *     type|instance|port|txt
  *   txt = k=v&k2=v2, keys/values percent-encoded (%XX) so '&' and '=' are safe;
- *   a trailing key without '=' is emitted as a valueless TXT entry.
+ *   a key without '=' is emitted as a valueless TXT entry; an empty txt field
+ *   emits a single 0x00 byte per RFC 6763 Section 6.1.
  *
  * Also answers "_services._dns-sd._udp.local." PTR queries with the list of
- * advertised service types.
+ * advertised service types, splits large announcements to stay within Ethernet/Wi-Fi
+ * MTU, respects the RFC 6762 QU bit and legacy unicast queries, limits per-packet
+ * question amplification, and sends TTL=0 Goodbye packets on SIGTERM/SIGINT.
  *
  * Usage:
- *   hk_mdns [-c services.txt] [-i 192.168.1.100] [-s server.local.] [-p 5353] [-d] [-C]
- *     -c  service table (default: $HOME/haos/hk_mdns.services.txt; if that file
- *         does not exist the two built-in HomeKit bridges are used)
- *     -i  LAN IP advertised in the A record
- *     -s  target host name used by SRV records
- *     -p  UDP port (default 5353; a different port is only useful for testing)
- *     -d  debug: print queries and answers
- *     -C  check mode: parse the table, print it, exit without binding anything
+ *   hk_mdns [-c services.txt] [-i <lan_ip>] [-s server.local.] [-p 5353] [-d] [-C]
  *
- * Build: clang -O2 -Wall -o hk_mdns hk_mdns.c
+ * Build:
+ *   clang -O2 -Wall -Wextra -Wshadow -o hk_mdns hk_mdns.c
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -41,21 +35,26 @@
 #include <time.h>
 #include <unistd.h>
 
-#define MAX_SERVICES 32
-#define MAX_LINE     1024
-#define MDNS_ADDR    "224.0.0.251"
-#define DEFAULT_PORT 5353
-#define TTL_HOST     120
-#define TTL_OTHER    4500
-#define DEFAULT_SERVER "100000000000000000000000000000000-hap.local."
-#define DEFAULT_IP     "192.168.1.100"
-#define DEFAULT_TABLE  "/haos/hk_mdns.services.txt"
+#define MAX_SERVICES          32
+#define MAX_LINE              1024
+#define MAX_QUESTIONS_PER_PKT 16
+#define MDNS_ADDR             "224.0.0.251"
+#define DEFAULT_PORT          5353
+#define TTL_HOST              120
+#define TTL_OTHER             4500
+#define DEFAULT_SERVER        "haos-controller.local."
+#define DEFAULT_TABLE         "/haos/hk_mdns.services.txt"
 
-#define T_QTYPE_PTR 12
-#define T_QTYPE_TXT 16
-#define T_QTYPE_SRV 33
-#define T_QTYPE_A    1
-#define T_QTYPE_ANY 255
+/* Keep UDP payload safely below standard 1500-byte Ethernet/Wi-Fi MTU
+ * (1500 - 20 IP - 8 UDP - 12 DNS header = 1460; use 1400 for headroom). */
+#define MTU_BODY_CAP          1400
+#define PKT_CAP               (MTU_BODY_CAP + 12)
+
+#define T_QTYPE_PTR           12
+#define T_QTYPE_TXT           16
+#define T_QTYPE_SRV           33
+#define T_QTYPE_A             1
+#define T_QTYPE_ANY           255
 
 typedef struct {
     char type[128];
@@ -75,18 +74,10 @@ typedef struct {
 
 static service_t services[MAX_SERVICES];
 static int nservices = 0;
-static char lan_ip[64] = DEFAULT_IP;
+static char lan_ip[64] = "";
 static char server_name[256] = DEFAULT_SERVER;
 static int debug = 0;
 static int mdns_port = DEFAULT_PORT;
-
-static const service_t builtin_services[] = {
-    {"_hap._tcp.local.", "HASS Bridge EXAMPLE1._hap._tcp.local.", 21064,
-     "HASS Bridge", "AA:BB:CC:DD:EE:FF", "50", "1", "0", "2", "0", "EXAMPLE_TXT_1"},
-    {"_hap._tcp.local.", "HASS Bridge EXAMPLE2._hap._tcp.local.", 21065,
-     "HASS Bridge EXAMPLE", "AA:BB:CC:DD:EE:FF", "14", "1", "0", "2", "0", "EXAMPLE_TXT_2"},
-};
-#define N_BUILTIN ((int)(sizeof(builtin_services) / sizeof(builtin_services[0])))
 
 /* ---------------- output buffer ---------------- */
 typedef struct {
@@ -98,10 +89,21 @@ typedef struct {
 
 static void put8(buf_t *b, uint8_t v)
 {
-    if (b->len < b->cap) b->p[b->len++] = v; else b->ovf = 1;
+    if (b->len < b->cap) b->p[b->len++] = v;
+    else b->ovf = 1;
 }
-static void put16(buf_t *b, uint16_t v) { put8(b, (uint8_t)(v >> 8)); put8(b, (uint8_t)(v & 0xff)); }
-static void put32(buf_t *b, uint32_t v) { put16(b, (uint16_t)(v >> 16)); put16(b, (uint16_t)(v & 0xffff)); }
+
+static void put16(buf_t *b, uint16_t v)
+{
+    put8(b, (uint8_t)(v >> 8));
+    put8(b, (uint8_t)(v & 0xff));
+}
+
+static void put32(buf_t *b, uint32_t v)
+{
+    put16(b, (uint16_t)(v >> 16));
+    put16(b, (uint16_t)(v & 0xffff));
+}
 
 static void put_name(buf_t *b, const char *name)
 {
@@ -121,6 +123,10 @@ static void put_name(buf_t *b, const char *name)
 
 static void put_len16(buf_t *b, size_t pos)
 {
+    if (b->ovf || b->len < pos + 2 || b->len - pos - 2 > 0xffff) {
+        b->ovf = 1;
+        return;
+    }
     uint16_t v = (uint16_t)(b->len - pos - 2);
     if (pos + 1 < b->cap) {
         b->p[pos] = (uint8_t)(v >> 8);
@@ -131,24 +137,24 @@ static void put_len16(buf_t *b, size_t pos)
 }
 
 /* ---------------- records ---------------- */
-static void rr_ptr(buf_t *b, const service_t *sv)
+static void rr_ptr(buf_t *b, const service_t *sv, uint32_t ttl)
 {
     put_name(b, sv->type);
     put16(b, T_QTYPE_PTR);
     put16(b, 1);              /* IN */
-    put32(b, TTL_OTHER);
+    put32(b, ttl);
     size_t lp = b->len;
     put16(b, 0);
     put_name(b, sv->instance);
     put_len16(b, lp);
 }
 
-static void rr_srv(buf_t *b, const service_t *sv)
+static void rr_srv(buf_t *b, const service_t *sv, uint32_t ttl)
 {
     put_name(b, sv->instance);
     put16(b, T_QTYPE_SRV);
     put16(b, 0x8001);         /* IN + cache flush */
-    put32(b, TTL_HOST);
+    put32(b, ttl);
     size_t lp = b->len;
     put16(b, 0);
     put16(b, 0);              /* priority */
@@ -195,9 +201,10 @@ static size_t pct_decode(const char *src, size_t slen, uint8_t *dst, size_t dcap
     return o;
 }
 
-static void txt_add_generic(buf_t *b, const char *txt)
+static int txt_add_generic(buf_t *b, const char *txt)
 {
     const char *p = txt;
+    int emitted = 0;
     while (*p) {
         const char *amp = strchr(p, '&');
         size_t segl = amp ? (size_t)(amp - p) : strlen(p);
@@ -220,22 +227,27 @@ static void txt_add_generic(buf_t *b, const char *txt)
             for (size_t i = 0; i < kl && w < emit; i++, w++) put8(b, k[i]);
             if (has_eq && w < emit) { put8(b, '='); w++; }
             for (size_t i = 0; i < vl && w < emit; i++, w++) put8(b, v[i]);
+            emitted++;
         }
         if (!amp) break;
         p = amp + 1;
     }
+    return emitted;
 }
 
-static void rr_txt(buf_t *b, const service_t *sv)
+static void rr_txt(buf_t *b, const service_t *sv, uint32_t ttl)
 {
     put_name(b, sv->instance);
     put16(b, T_QTYPE_TXT);
     put16(b, 0x8001);
-    put32(b, TTL_OTHER);
+    put32(b, ttl);
     size_t lp = b->len;
     put16(b, 0);
     if (sv->generic) {
-        txt_add_generic(b, sv->txt);
+        /* RFC 6763 Section 6.1: an empty TXT record MUST contain a single 0x00 byte. */
+        if (txt_add_generic(b, sv->txt) == 0) {
+            put8(b, 0);
+        }
     } else {
         txt_add(b, "md", sv->md);
         txt_add(b, "pv", "1.1");
@@ -250,13 +262,13 @@ static void rr_txt(buf_t *b, const service_t *sv)
     put_len16(b, lp);
 }
 
-static void rr_a(buf_t *b)
+static void rr_a(buf_t *b, uint32_t ttl)
 {
     struct in_addr a;
     put_name(b, server_name);
     put16(b, T_QTYPE_A);
     put16(b, 0x8001);
-    put32(b, TTL_HOST);
+    put32(b, ttl);
     put16(b, 4);
     if (!inet_aton(lan_ip, &a)) { memset(&a, 0, sizeof(a)); }
     uint8_t *p = (uint8_t *)&a.s_addr;
@@ -264,13 +276,23 @@ static void rr_a(buf_t *b)
 }
 
 /* ---------------- packet assembly ---------------- */
-#define BODY_CAP 16384
-#define PKT_CAP  (BODY_CAP + 12)
+static int sock_fd = -1;
+static struct sockaddr_in mdns_group;
 
-static size_t finish_packet(uint8_t *out, size_t cap, buf_t *b, int an, int ar)
+static void send_packet(const uint8_t *pkt, size_t n, const struct sockaddr_in *dst)
+{
+    if (sock_fd < 0 || n == 0) return;
+    if (sendto(sock_fd, pkt, n, 0, (const struct sockaddr *)dst, sizeof(*dst)) < 0) {
+        if (debug) fprintf(stderr, "[send] failed: %s\n", strerror(errno));
+    }
+}
+
+static size_t finish_packet(uint8_t *out, size_t cap, buf_t *b,
+                            uint16_t txid, int an, int ar)
 {
     if (b->ovf || 12 + b->len > cap) return 0;
-    out[0] = 0; out[1] = 0;
+    out[0] = (uint8_t)(txid >> 8);
+    out[1] = (uint8_t)(txid & 0xff);
     out[2] = 0x84; out[3] = 0x00;           /* QR + AA */
     out[4] = 0; out[5] = 0;                 /* QDCOUNT */
     out[6] = (uint8_t)(an >> 8); out[7] = (uint8_t)(an & 0xff);
@@ -280,59 +302,148 @@ static size_t finish_packet(uint8_t *out, size_t cap, buf_t *b, int an, int ar)
     return 12 + b->len;
 }
 
-static size_t build_announce(uint8_t *out, size_t cap)
+/* Send MTU-bounded packets for all services (ttl_other/ttl_host = 0 for Goodbye). */
+static void send_all_services(uint32_t ttl_other, uint32_t ttl_host, const char *tag)
 {
-    static uint8_t body[BODY_CAP];
+    uint8_t body[MTU_BODY_CAP];
+    uint8_t pkt[PKT_CAP];
     buf_t b = {body, 0, sizeof(body), 0};
     int an = 0;
-    for (int i = 0; i < nservices; i++) { rr_ptr(&b, &services[i]); an++; }
-    for (int i = 0; i < nservices; i++) { rr_srv(&b, &services[i]); an++; }
-    for (int i = 0; i < nservices; i++) { rr_txt(&b, &services[i]); an++; }
-    rr_a(&b); an++;
-    return finish_packet(out, cap, &b, an, 0);
+    int pkts = 0;
+
+    for (int i = 0; i < nservices; i++) {
+        size_t save_len = b.len;
+        int save_ovf = b.ovf;
+
+        rr_ptr(&b, &services[i], ttl_other);
+        rr_srv(&b, &services[i], ttl_host);
+        rr_txt(&b, &services[i], ttl_other);
+
+        if (b.ovf) {
+            /* Flush previous records before adding this service */
+            b.len = save_len;
+            b.ovf = save_ovf;
+            if (an > 0) {
+                size_t n = finish_packet(pkt, sizeof(pkt), &b, 0, an, 0);
+                if (n) { send_packet(pkt, n, &mdns_group); pkts++; }
+                b.len = 0; b.ovf = 0; an = 0;
+            }
+            /* Try this single service in a fresh packet */
+            rr_ptr(&b, &services[i], ttl_other);
+            rr_srv(&b, &services[i], ttl_host);
+            rr_txt(&b, &services[i], ttl_other);
+            if (!b.ovf) {
+                an += 3;
+            } else {
+                b.len = 0; b.ovf = 0;
+            }
+        } else {
+            an += 3;
+        }
+    }
+
+    /* Append A record, flushing first if it does not fit */
+    size_t save_len = b.len;
+    rr_a(&b, ttl_host);
+    if (b.ovf) {
+        b.len = save_len;
+        b.ovf = 0;
+        if (an > 0) {
+            size_t n = finish_packet(pkt, sizeof(pkt), &b, 0, an, 0);
+            if (n) { send_packet(pkt, n, &mdns_group); pkts++; }
+        }
+        b.len = 0; b.ovf = 0; an = 0;
+        rr_a(&b, ttl_host);
+        if (!b.ovf) an = 1;
+    } else {
+        an += 1;
+    }
+
+    if (an > 0) {
+        size_t n = finish_packet(pkt, sizeof(pkt), &b, 0, an, 0);
+        if (n) { send_packet(pkt, n, &mdns_group); pkts++; }
+    }
+    if (debug) fprintf(stderr, "[%s] %d packet(s), %d service(s)\n", tag, pkts, nservices);
 }
 
-/* all instances of one type: PTR answers + SRV/TXT/A additionals */
-static size_t build_type(uint8_t *out, size_t cap, const char *type)
+static void announce(void)
 {
-    static uint8_t body[BODY_CAP];
+    send_all_services(TTL_OTHER, TTL_HOST, "announce");
+}
+
+static void goodbye(void)
+{
+    send_all_services(0, 0, "goodbye");
+}
+
+/* Send MTU-bounded response(s) for all instances of one service type. */
+static void send_type_response(const char *type, uint16_t txid, const struct sockaddr_in *dst)
+{
+    uint8_t body[MTU_BODY_CAP];
+    uint8_t pkt[PKT_CAP];
     buf_t b = {body, 0, sizeof(body), 0};
     int an = 0, ar = 0;
+
+    /* First put all matching PTRs into answers; if all fit with SRV+TXT+A, send in one packet. */
     for (int i = 0; i < nservices; i++) {
-        if (strcasecmp(services[i].type, type) == 0) { rr_ptr(&b, &services[i]); an++; }
+        if (strcasecmp(services[i].type, type) != 0) continue;
+        rr_ptr(&b, &services[i], TTL_OTHER);
+        an++;
     }
     for (int i = 0; i < nservices; i++) {
         if (strcasecmp(services[i].type, type) != 0) continue;
-        rr_srv(&b, &services[i]); ar++;
-        rr_txt(&b, &services[i]); ar++;
+        rr_srv(&b, &services[i], TTL_HOST);
+        rr_txt(&b, &services[i], TTL_OTHER);
+        ar += 2;
     }
-    rr_a(&b); ar++;
-    return finish_packet(out, cap, &b, an, ar);
+    rr_a(&b, TTL_HOST);
+    ar++;
+
+    if (!b.ovf && an > 0) {
+        size_t n = finish_packet(pkt, sizeof(pkt), &b, txid, an, ar);
+        if (n) send_packet(pkt, n, dst);
+        return;
+    }
+
+    /* Fallback: split per matching service so every packet fits MTU */
+    for (int i = 0; i < nservices; i++) {
+        if (strcasecmp(services[i].type, type) != 0) continue;
+        b.len = 0; b.ovf = 0;
+        rr_ptr(&b, &services[i], TTL_OTHER);
+        rr_srv(&b, &services[i], TTL_HOST);
+        rr_txt(&b, &services[i], TTL_OTHER);
+        rr_a(&b, TTL_HOST);
+        if (!b.ovf) {
+            size_t n = finish_packet(pkt, sizeof(pkt), &b, txid, 1, 3);
+            if (n) send_packet(pkt, n, dst);
+        }
+    }
 }
 
-static size_t build_instance(uint8_t *out, size_t cap, int idx, int want_srv, int want_txt)
+static size_t build_instance(uint8_t *out, size_t cap, int idx,
+                             int want_srv, int want_txt, uint16_t txid)
 {
-    static uint8_t body[BODY_CAP];
+    uint8_t body[MTU_BODY_CAP];
     buf_t b = {body, 0, sizeof(body), 0};
     int an = 0, ar = 0;
-    if (want_srv) { rr_srv(&b, &services[idx]); an++; }
-    if (want_txt) { rr_txt(&b, &services[idx]); an++; }
-    rr_a(&b); ar++;
-    return finish_packet(out, cap, &b, an, ar);
+    if (want_srv) { rr_srv(&b, &services[idx], TTL_HOST); an++; }
+    if (want_txt) { rr_txt(&b, &services[idx], TTL_OTHER); an++; }
+    rr_a(&b, TTL_HOST); ar++;
+    return finish_packet(out, cap, &b, txid, an, ar);
 }
 
-static size_t build_a_only(uint8_t *out, size_t cap)
+static size_t build_a_only(uint8_t *out, size_t cap, uint16_t txid)
 {
-    static uint8_t body[BODY_CAP];
+    uint8_t body[MTU_BODY_CAP];
     buf_t b = {body, 0, sizeof(body), 0};
-    rr_a(&b);
-    return finish_packet(out, cap, &b, 1, 0);
+    rr_a(&b, TTL_HOST);
+    return finish_packet(out, cap, &b, txid, 1, 0);
 }
 
-/* _services._dns-sd._udp.local. PTR -> one PTR per advertised type */
-static size_t build_service_types(uint8_t *out, size_t cap)
+/* _services._dns-sd._udp.local. PTR -> one PTR per unique advertised type */
+static size_t build_service_types(uint8_t *out, size_t cap, uint16_t txid)
 {
-    static uint8_t body[BODY_CAP];
+    uint8_t body[MTU_BODY_CAP];
     buf_t b = {body, 0, sizeof(body), 0};
     int an = 0;
     for (int i = 0; i < nservices; i++) {
@@ -351,14 +462,14 @@ static size_t build_service_types(uint8_t *out, size_t cap)
         put_len16(&b, lp);
         an++;
     }
-    return finish_packet(out, cap, &b, an, 0);
+    return finish_packet(out, cap, &b, txid, an, 0);
 }
 
 /* ---------------- query parsing ---------------- */
 static int get_name(const uint8_t *pkt, size_t len, size_t *off, char *out, size_t outsz)
 {
     size_t o = *off, outlen = 0, first_end = 0;
-    int jumped = 0, hops = 0;
+    int jumped = 0, hops = 0, terminated = 0;
 
     while (o < len) {
         uint8_t l = pkt[o];
@@ -370,7 +481,13 @@ static int get_name(const uint8_t *pkt, size_t len, size_t *off, char *out, size
             o = ptr;
             continue;
         }
-        if (l == 0) { o++; break; }
+        /* Reject reserved DNS label types (0x40 / 0x80). */
+        if ((l & 0xc0) != 0) return 0;
+        if (l == 0) {
+            o++;
+            terminated = 1;
+            break;
+        }
         if (o + 1 + l > len) return 0;
         if (outlen + l + 1 >= outsz) return 0;
         for (size_t i = 0; i < l; i++) {
@@ -380,6 +497,7 @@ static int get_name(const uint8_t *pkt, size_t len, size_t *off, char *out, size
         out[outlen++] = '.';
         o += 1 + l;
     }
+    if (!terminated) return 0;
     out[outlen] = 0;
     *off = jumped ? first_end : o;
     return 1;
@@ -393,73 +511,89 @@ static int find_instance(const char *name)
     return -1;
 }
 
-static int have_type(const char *name)
+static int find_type_index(const char *name)
 {
     for (int i = 0; i < nservices; i++) {
-        if (strcasecmp(name, services[i].type) == 0) return 1;
+        if (strcasecmp(name, services[i].type) == 0) return i;
     }
-    return 0;
+    return -1;
 }
 
-static int sock_fd = -1;
-static struct sockaddr_in mdns_group;
-
-static void send_packet(const uint8_t *pkt, size_t n, const struct sockaddr_in *dst)
-{
-    if (sendto(sock_fd, pkt, n, 0, (const struct sockaddr *)dst, sizeof(*dst)) < 0) {
-        /* ignore */
-    }
-}
-
-static void announce(void)
-{
-    static uint8_t pkt[PKT_CAP];
-    size_t n = build_announce(pkt, sizeof(pkt));
-    if (n) send_packet(pkt, n, &mdns_group);
-    if (debug) fprintf(stderr, "[announce] %zu bytes, %d services\n", n, nservices);
-}
-
-static void handle_query(const uint8_t *pkt, size_t len, const struct sockaddr_in *src)
+static void handle_query(const uint8_t *pkt, size_t len, const struct sockaddr_in *peer)
 {
     if (len < 12) return;
     if (pkt[2] & 0x80) return;              /* response, ignore */
 
-    int qd = (pkt[4] << 8) | pkt[5];
-    size_t off = 12;
+    uint16_t raw_id = (uint16_t)((pkt[0] << 8) | pkt[1]);
+    int legacy_unicast = (ntohs(peer->sin_port) != (uint16_t)mdns_port);
+    uint16_t resp_id = legacy_unicast ? raw_id : 0;
 
+    int qd = (pkt[4] << 8) | pkt[5];
+    if (qd > MAX_QUESTIONS_PER_PKT) qd = MAX_QUESTIONS_PER_PKT;
+
+    /* Per-packet deduplication prevents amplification via repeated compressed questions. */
+    int sent_types_enum = 0;
+    int sent_a = 0;
+    uint8_t sent_type[MAX_SERVICES];
+    uint8_t sent_inst[MAX_SERVICES];
+    memset(sent_type, 0, sizeof(sent_type));
+    memset(sent_inst, 0, sizeof(sent_inst));
+
+    size_t off = 12;
     for (int i = 0; i < qd; i++) {
         char name[256];
         if (!get_name(pkt, len, &off, name, sizeof(name))) return;
         if (off + 4 > len) return;
         uint16_t qtype = (uint16_t)((pkt[off] << 8) | pkt[off + 1]);
+        uint16_t qclass = (uint16_t)((pkt[off + 2] << 8) | pkt[off + 3]);
         off += 4;
 
-        static uint8_t out[PKT_CAP];
+        /* RFC 6762 Section 5.4: top bit of QCLASS is QU (unicast response requested). */
+        int qu = legacy_unicast || ((qclass & 0x8000) != 0);
+        const struct sockaddr_in *dst = qu ? peer : &mdns_group;
+
+        uint8_t out[PKT_CAP];
         size_t n = 0;
         int idx = find_instance(name);
+        int tidx = find_type_index(name);
 
         if (strcasecmp(name, "_services._dns-sd._udp.local.") == 0 &&
             (qtype == T_QTYPE_PTR || qtype == T_QTYPE_ANY)) {
-            n = build_service_types(out, sizeof(out));
-        } else if (have_type(name) && (qtype == T_QTYPE_PTR || qtype == T_QTYPE_ANY)) {
-            n = build_type(out, sizeof(out), name);
-        } else if (idx >= 0 && (qtype == T_QTYPE_SRV || qtype == T_QTYPE_TXT || qtype == T_QTYPE_ANY)) {
-            int want_srv = (qtype == T_QTYPE_SRV || qtype == T_QTYPE_ANY);
-            int want_txt = (qtype == T_QTYPE_TXT || qtype == T_QTYPE_ANY);
-            n = build_instance(out, sizeof(out), idx, want_srv, want_txt);
+            if (!sent_types_enum) {
+                sent_types_enum = 1;
+                n = build_service_types(out, sizeof(out), resp_id);
+                if (n) send_packet(out, n, dst);
+            }
+        } else if (tidx >= 0 && (qtype == T_QTYPE_PTR || qtype == T_QTYPE_ANY)) {
+            if (!sent_type[tidx]) {
+                sent_type[tidx] = 1;
+                send_type_response(name, resp_id, dst);
+                n = 1; /* for debug log */
+            }
+        } else if (idx >= 0 &&
+                   (qtype == T_QTYPE_SRV || qtype == T_QTYPE_TXT || qtype == T_QTYPE_ANY)) {
+            uint8_t mask = 0;
+            if (qtype == T_QTYPE_SRV || qtype == T_QTYPE_ANY) mask |= 1;
+            if (qtype == T_QTYPE_TXT || qtype == T_QTYPE_ANY) mask |= 2;
+            uint8_t todo = (uint8_t)(mask & (uint8_t)(~sent_inst[idx]));
+            if (todo) {
+                sent_inst[idx] |= todo;
+                n = build_instance(out, sizeof(out), idx,
+                                   (todo & 1) != 0, (todo & 2) != 0, resp_id);
+                if (n) send_packet(out, n, dst);
+            }
         } else if (strcasecmp(name, server_name) == 0 &&
                    (qtype == T_QTYPE_A || qtype == T_QTYPE_ANY)) {
-            n = build_a_only(out, sizeof(out));
+            if (!sent_a) {
+                sent_a = 1;
+                n = build_a_only(out, sizeof(out), resp_id);
+                if (n) send_packet(out, n, dst);
+            }
         }
 
         if (debug) {
-            fprintf(stderr, "[query] name=%s qtype=%u -> %s\n", name, qtype,
-                    n ? "answer" : "ignored");
-        }
-
-        if (n) {
-            send_packet(out, n, src);          /* unicast to querier */
-            send_packet(out, n, &mdns_group);  /* and multicast */
+            fprintf(stderr, "[query] name=%s qtype=%u qu=%d -> %s\n",
+                    name, qtype, qu, n ? "answer" : "ignored");
         }
     }
 }
@@ -540,7 +674,7 @@ static int parse_service(char *line, service_t *sv, char *err, size_t errsz)
 
     char *endp = NULL;
     long port = strtol(f[2], &endp, 10);
-    if (!endp || *endp != '\0' || port < 1 || port > 65535) {
+    if (!endp || *endp != '\0' || f[2][0] == '\0' || port < 1 || port > 65535) {
         snprintf(err, errsz, "bad port '%s'", f[2]);
         return 0;
     }
@@ -562,7 +696,8 @@ static int load_table(const char *path, int *errors)
     FILE *fp = fopen(path, "r");
     if (!fp) return -1;
 
-    char line[MAX_LINE + 2];
+    /* Allow MAX_LINE content chars + '\r' + '\n' + '\0'. */
+    char line[MAX_LINE + 3];
     int lineno = 0;
     nservices = 0;
     *errors = 0;
@@ -570,12 +705,21 @@ static int load_table(const char *path, int *errors)
     while (fgets(line, sizeof(line), fp)) {
         lineno++;
         size_t l = strlen(line);
-        if (l > MAX_LINE) {
-            fprintf(stderr, "%s:%d: line too long (%zu > %d)\n", path, lineno, l, MAX_LINE);
+        int has_nl = (l > 0 && line[l - 1] == '\n');
+        if (!has_nl && !feof(fp)) {
+            /* Consume remainder of overlong line so next fgets starts cleanly. */
+            int ch;
+            while ((ch = fgetc(fp)) != EOF && ch != '\n') {}
+            fprintf(stderr, "%s:%d: line too long (> %d)\n", path, lineno, MAX_LINE);
             (*errors)++;
             continue;
         }
         trim(line);
+        if (strlen(line) > MAX_LINE) {
+            fprintf(stderr, "%s:%d: line too long (> %d)\n", path, lineno, MAX_LINE);
+            (*errors)++;
+            continue;
+        }
         char *s = ltrim(line);
         if (*s == '\0' || *s == '#') continue;
 
@@ -598,16 +742,10 @@ static int load_table(const char *path, int *errors)
     return nservices;
 }
 
-static void load_builtin(void)
-{
-    nservices = N_BUILTIN;
-    for (int i = 0; i < N_BUILTIN; i++) services[i] = builtin_services[i];
-}
-
 static void usage(const char *argv0)
 {
     fprintf(stderr,
-            "usage: %s [-c services.txt] [-i ip] [-s server.local.] [-p port] [-d] [-C]\n",
+            "usage: %s [-c services.txt] -i <lan_ip> [-s server.local.] [-p port] [-d] [-C]\n",
             argv0);
 }
 
@@ -636,42 +774,56 @@ int main(int argc, char **argv)
 
     int errors = 0;
     char defpath[512];
-    const char *src = "builtin";
+    const char *src_path = NULL;
 
     if (table) {
-        if (load_table(table, &errors) < 0) {
-            fprintf(stderr, "cannot open %s: %s\n", table, strerror(errno));
-            return 2;
-        }
-        src = table;
+        src_path = table;
     } else {
         const char *home = getenv("HOME");
         snprintf(defpath, sizeof(defpath), "%s%s", home ? home : "", DEFAULT_TABLE);
-        if (load_table(defpath, &errors) >= 0) {
-            src = defpath;
-        } else {
-            load_builtin();
-        }
+        src_path = defpath;
+    }
+
+    if (load_table(src_path, &errors) < 0) {
+        fprintf(stderr, "cannot open %s: %s\n", src_path, strerror(errno));
+        return 2;
     }
 
     if (nservices == 0) {
-        fprintf(stderr, "no services to advertise (%s)\n", src);
+        fprintf(stderr, "no services to advertise (%s)\n", src_path);
         return 1;
     }
 
     if (check_only) {
         printf("source=%s services=%d errors=%d ip=%s server=%s port=%d\n",
-               src, nservices, errors, lan_ip, server_name, mdns_port);
+               src_path, nservices, errors, lan_ip[0] ? lan_ip : "(unset)",
+               server_name, mdns_port);
         for (int i = 0; i < nservices; i++) {
-            printf("[%d] type=%s instance=%s port=%u md=%s id=%s c#=%s s#=%s ff=%s ci=%s sf=%s sh=%s\n",
-                   i, services[i].type, services[i].instance, services[i].port,
-                   services[i].md, services[i].id, services[i].c, services[i].s,
-                   services[i].ff, services[i].ci, services[i].sf, services[i].sh);
+            if (services[i].generic) {
+                printf("[%d] type=%s instance=%s port=%u txt=%s\n",
+                       i, services[i].type, services[i].instance,
+                       services[i].port, services[i].txt);
+            } else {
+                printf("[%d] type=%s instance=%s port=%u md=%s id=%s c#=%s s#=%s ff=%s ci=%s sf=%s sh=%s\n",
+                       i, services[i].type, services[i].instance, services[i].port,
+                       services[i].md, services[i].id, services[i].c, services[i].s,
+                       services[i].ff, services[i].ci, services[i].sf, services[i].sh);
+            }
         }
         return errors ? 1 : 0;
     }
     if (errors) {
         fprintf(stderr, "service table has %d problem(s); refusing to start\n", errors);
+        return 1;
+    }
+    if (lan_ip[0] == '\0') {
+        fprintf(stderr, "missing required -i <lan_ip>\n");
+        return 2;
+    }
+
+    struct in_addr lan;
+    if (!inet_aton(lan_ip, &lan)) {
+        fprintf(stderr, "bad LAN IP '%s'\n", lan_ip);
         return 1;
     }
 
@@ -684,9 +836,9 @@ int main(int argc, char **argv)
 
     int one = 1;
     setsockopt(sock_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-
-    struct in_addr lan;
-    if (!inet_aton(lan_ip, &lan)) { fprintf(stderr, "bad LAN IP '%s'\n", lan_ip); return 1; }
+#ifdef SO_REUSEPORT
+    setsockopt(sock_fd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one));
+#endif
 
     struct sockaddr_in bind_addr;
     memset(&bind_addr, 0, sizeof(bind_addr));
@@ -695,6 +847,7 @@ int main(int argc, char **argv)
     bind_addr.sin_port = htons((uint16_t)mdns_port);
     if (bind(sock_fd, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0) {
         perror("bind");
+        close(sock_fd);
         return 1;
     }
 
@@ -702,8 +855,11 @@ int main(int argc, char **argv)
     memset(&mreq, 0, sizeof(mreq));
     mreq.imr_multiaddr.s_addr = inet_addr(MDNS_ADDR);
     mreq.imr_interface = lan;
-    if (setsockopt(sock_fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq)) < 0)
+    if (setsockopt(sock_fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq)) < 0) {
         perror("IP_ADD_MEMBERSHIP");
+        close(sock_fd);
+        return 1;
+    }
 
     setsockopt(sock_fd, IPPROTO_IP, IP_MULTICAST_IF, &lan, sizeof(lan));
     unsigned char ttl = 255;
@@ -717,7 +873,7 @@ int main(int argc, char **argv)
     mdns_group.sin_port = htons((uint16_t)mdns_port);
 
     printf("hk_mdns: listening on %s:%d, advertising %d service(s) from %s\n",
-           lan_ip, mdns_port, nservices, src);
+           lan_ip, mdns_port, nservices, src_path);
     fflush(stdout);
     announce();
 
@@ -731,11 +887,11 @@ int main(int argc, char **argv)
         int r = select(sock_fd + 1, &rfds, NULL, NULL, &tv);
         if (r > 0 && FD_ISSET(sock_fd, &rfds)) {
             uint8_t pkt[4096];
-            struct sockaddr_in src;
-            socklen_t sl = sizeof(src);
+            struct sockaddr_in peer;
+            socklen_t sl = sizeof(peer);
             ssize_t n = recvfrom(sock_fd, pkt, sizeof(pkt), 0,
-                                 (struct sockaddr *)&src, &sl);
-            if (n > 0) handle_query(pkt, (size_t)n, &src);
+                                 (struct sockaddr *)&peer, &sl);
+            if (n > 0) handle_query(pkt, (size_t)n, &peer);
         }
         time_t now = time(NULL);
         if (now - last >= 60) {
@@ -744,6 +900,7 @@ int main(int argc, char **argv)
         }
     }
 
+    goodbye();
     close(sock_fd);
     return 0;
 }
