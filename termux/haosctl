@@ -1,6 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# haosctl — Android App 与 Termux 之间的唯一入口
-# 契约见 TERMUX_CONTRACT.md
+# haosctl — Android App 与 Termux 之间的唯一控制入口
 #
 #   status [--json] | logs <serial|qemu|mdns> [N]
 #   logs tail <serial|mdns> <offset> <lines>   # 增量读取（JSON）
@@ -8,48 +7,117 @@
 #   stop [--force] | restart [--force] | reset
 #   ports list | ports add <proto> <host> <guest> [--persist]
 #              | ports remove <proto> <host> [--persist]
-#   mdns start | stop | reload | status | autodetect [--dry-run]
-#   swap status|on|off | protect on|off | sshd start|stop|status
-#   config get | set | init
+#   mdns start | stop | reload | status | set | autodetect [--dry-run]
+#   swap status|on|off | protect on|off|status | phantom status|disable | sshd start|stop|status
+#   config get | set | init | validate
+#   disk info | trim
+#   diag network [--deep]
+#   doctor
 #
 # 退出码：0 ok / 1 通用 / 2 参数 / 3 未运行 / 4 需 root / 5 端口冲突 /
 #         6 文件缺失 / 7 磁盘不足 / 8 monitor 不可达 / 9 需要显式确认
-#
-# 安全闸：会中断运行中服务的命令（stop/restart/reset、ports remove、mdns stop、
-# swap off、protect off、sshd stop、破坏性 HMP）默认拒绝执行，必须显式加
-#   --confirm <token>      或      HAOSCTL_ALLOW_DESTRUCTIVE=1
 set -u
 
 # ---- 自设环境（su -c 可能没有 Termux 环境） ----
-export HOME=/data/data/com.termux/files/home
-export PREFIX=/data/data/com.termux/files/usr
+export HOME="${HAOSCTL_HOME:-/data/data/com.termux/files/home}"
+export PREFIX="${HAOSCTL_PREFIX:-/data/data/com.termux/files/usr}"
 export PATH="$PREFIX/bin:/system/bin:/system/xbin:$PATH"
 export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export TMPDIR="${TMPDIR:-$PREFIX/tmp}"
 mkdir -p "$TMPDIR" 2>/dev/null || true
 
-H="$HOME/haos"
-CFG="$H/app.config.json"
-CFG_PY="$H/haosctl_cfg.py"
-IMG="$H/haos_fresh.img"
-SERIAL_LOG="$H/serial_fresh.log"
+H="${HAOSCTL_DIR:-$HOME/haos}"
+CFG="${HAOSCTL_CONFIG:-$H/app.config.json}"
+CFG_PY="${HAOSCTL_CFG_PY:-$H/haosctl_cfg.py}"
+INSTALL_PY="${HAOSCTL_INSTALL_PY:-$H/haosctl_install.py}"
+IMG="$H/haos.img"
+SERIAL_LOG="$H/serial.log"
 MDNS_BIN="$H/hk_mdns"
 MDNS_SVC="$H/hk_mdns.services.txt"
 MDNS_LOG="$H/hk_mdns.log"
 SWAP_FILE="/data/local/tmp/swapfile"
 MON_PORT=4444
-HAOSCTL_VERSION="2.8.0-mem-max"
+DISK_MIN_FREE_MB=1536
+CFG_MDNS_LAN_IP=""
+CFG_PROTECT="termux sshd qemu mdns"
+HAOSCTL_VERSION="3.1.0"
 
 E_FAIL=1; E_ARGS=2; E_NOTRUN=3; E_ROOT=4; E_PORT=5; E_NOFILE=6
 E_DISK=7; E_MON=8; E_CONFIRM=9
 
 err() { printf '%s\n' "$*" >&2; }
 die() { local c=$1; shift; err "haosctl: $*"; exit "$c"; }
-need_root() { [ "$(id -u)" = 0 ] || die "$E_ROOT" "需要 root（请用 su -c 调用）"; }
-[ -d "$H" ] || die "$E_NOFILE" "$H 不存在"
-cd "$H" || die "$E_NOFILE" "无法进入 $H"
+is_effective_root() {
+  [ "$(id -u)" = 0 ]
+}
+runtime_mode() {
+  if [ -n "${HAOSCTL_MODE:-}" ]; then
+    printf '%s' "$HAOSCTL_MODE"
+  elif is_effective_root; then
+    printf 'root'
+  else
+    printf 'termux_non_root'
+  fi
+}
+need_root() {
+  if [ "${HAOSCTL_SKIP_ROOT_CHECK:-0}" = 1 ]; then return 0; fi
+  is_effective_root || die "$E_ROOT" "需要 root（请用 su -c 调用）"
+}
 
-# ---------------- JSON 小工具（无 jq） ----------------
+# Allow capabilities & install preflight/start to run even before $H exists
+_EARLY_CMD=${1:-}
+case "$_EARLY_CMD" in
+  capabilities|install|-h|--help|help|'')
+    mkdir -p "$H/work" 2>/dev/null || true
+    ;;
+  *)
+    [ -d "$H" ] || die "$E_NOFILE" "$H 不存在"
+    ;;
+esac
+[ -d "$H" ] && cd "$H" || true
+
+# Per-invocation isolated temp dir cleaned up automatically on exit
+RUN_TMP=$(mktemp -d "$TMPDIR/haosctl.XXXXXX" 2>/dev/null || mktemp -d "/tmp/haosctl.XXXXXX")
+LOCK_DIR="$H/work/.locks"
+mkdir -p "$LOCK_DIR" 2>/dev/null || true
+
+_HELD_LOCKS=()
+cleanup_all() {
+  local d
+  for d in "${_HELD_LOCKS[@]+"${_HELD_LOCKS[@]}"}"; do
+    rmdir "$d" 2>/dev/null || true
+  done
+  rm -rf "$RUN_TMP" 2>/dev/null || true
+}
+trap cleanup_all EXIT
+
+# Portable exclusive lock (uses flock when available, falls back to atomic mkdir)
+acquire_lock() {  # $1 = lock name, $2 = wait seconds (default 30)
+  local name=$1 wait=${2:-30} lf="$LOCK_DIR/$1.lock"
+  mkdir -p "$LOCK_DIR" 2>/dev/null || true
+  if command -v flock >/dev/null 2>&1; then
+    case "$name" in
+      lifecycle)
+        exec 200>"$lf" || die "$E_FAIL" "无法打开锁文件 $lf"
+        flock -w "$wait" 200 || die "$E_FAIL" "另一个启停操作正在进行中（获取锁超时）"
+        ;;
+      serial)
+        exec 201>"$lf" || die "$E_FAIL" "无法打开锁文件 $lf"
+        flock -w "$wait" 201 || die "$E_FAIL" "另一个串口操作正在进行中（获取锁超时）"
+        ;;
+    esac
+    return 0
+  fi
+  local ld="$LOCK_DIR/$1.d" i=0
+  while ! mkdir "$ld" 2>/dev/null; do
+    i=$((i+1))
+    [ "$i" -lt $((wait * 5)) ] || die "$E_FAIL" "获取锁 $name 超时"
+    sleep 0.2
+  done
+  _HELD_LOCKS+=("$ld")
+}
+
+# ---------------- JSON 小工具（严格符合 RFC 8259，无 jq） ----------------
 jstr() {
   local s=${1-}
   s=${s//\\/\\\\}
@@ -59,13 +127,32 @@ jstr() {
 }
 jbool() { if [ "${1:-0}" = 1 ]; then printf 'true'; else printf 'false'; fi; }
 jnum() {
-  local v=${1-}
-  case "$v" in
-    ''|*[!0-9.-]*) printf '0' ;;
-    *) printf '%s' "$v" ;;
-  esac
+  local v=${1-} neg=""
+  # Strip leading/trailing whitespace
+  v=${v#"${v%%[![:space:]]*}"}
+  v=${v%"${v##*[![:space:]]}"}
+  if [[ "$v" =~ ^-?[0-9]+$ ]]; then
+    if [[ "$v" == -* ]]; then
+      neg="-"
+      v=${v#-}
+    fi
+    # Strip leading zeros so e.g. "000" -> "0", "08" -> "8" (RFC 8259 forbids leading zeros)
+    v=$((10#$v))
+    if [ "$v" -eq 0 ]; then
+      printf '0'
+    else
+      printf '%s%s' "$neg" "$v"
+    fi
+  elif [[ "$v" =~ ^-?[0-9]+\.[0-9]+$ ]]; then
+    local ip=${v%%.*} fp=${v#*.}
+    if [[ "$ip" == -* ]]; then neg="-"; ip=${ip#-}; fi
+    ip=$((10#$ip))
+    printf '%s%s.%s' "$neg" "$ip" "$fp"
+  else
+    printf '0'
+  fi
 }
-jarr() {  # 把参数拼成 JSON 字符串数组
+jarr() {
   local first=1 a
   printf '['
   for a in "$@"; do
@@ -76,9 +163,75 @@ jarr() {  # 把参数拼成 JSON 字符串数组
   printf ']'
 }
 
-# ---------------- 进程/系统采集 ----------------
-# 按 argv[0] 的 basename 找进程：不用 pgrep -f（会匹配调用者自己），也不用 pgrep -x
-# （实测在 Termux 上对 comm=hk_mdns 的进程返回空）
+# ---------------- 配置加载 ----------------
+CFG_PORTS=()
+CFG_LOADED=0
+
+cfg_apply_vars() {
+  [ -n "${CFG_IMAGE:-}" ] && IMG="$CFG_IMAGE"
+  [ -n "${CFG_SERIAL_LOG:-}" ] && SERIAL_LOG="$CFG_SERIAL_LOG"
+  [ -n "${CFG_MDNS_BINARY:-}" ] && MDNS_BIN="$CFG_MDNS_BINARY"
+  [ -n "${CFG_MDNS_SERVICES_FILE:-}" ] && MDNS_SVC="$CFG_MDNS_SERVICES_FILE"
+  [ -n "${CFG_MDNS_LOG:-}" ] && MDNS_LOG="$CFG_MDNS_LOG"
+  [ -n "${CFG_SWAP_FILE:-}" ] && SWAP_FILE="$CFG_SWAP_FILE"
+  [ -n "${CFG_MONITOR_PORT:-}" ] && MON_PORT="$CFG_MONITOR_PORT"
+  [ -n "${CFG_DISK_MIN_FREE_MB:-}" ] && DISK_MIN_FREE_MB="$CFG_DISK_MIN_FREE_MB"
+}
+
+cfg_load() {
+  [ -f "$CFG_PY" ] || die "$E_NOFILE" "缺少 $CFG_PY"
+  command -v python3 >/dev/null 2>&1 || die "$E_FAIL" "需要 python3 才能读取配置"
+  local out line k v
+  out=$(HAOSCTL_CONFIG="$CFG" python3 "$CFG_PY" dump) || exit $?
+  CFG_PORTS=()
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case "$line" in
+      CFG_PORT=*)
+        v=${line#CFG_PORT=}
+        eval "v=$v"
+        CFG_PORTS+=("$v")
+        ;;
+      CFG_[A-Z0-9_]*=*)
+        eval "$line"
+        ;;
+    esac
+  done <<EOF
+$out
+EOF
+  CFG_LOADED=1
+  cfg_apply_vars
+}
+
+# Best-effort load at startup so all subcommands respect app.config.json paths & monitor port
+cfg_load_soft() {
+  if [ -f "$CFG" ] && [ -f "$CFG_PY" ] && command -v python3 >/dev/null 2>&1; then
+    local out line v
+    if out=$(HAOSCTL_CONFIG="$CFG" python3 "$CFG_PY" dump 2>/dev/null); then
+      CFG_PORTS=()
+      while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        case "$line" in
+          CFG_PORT=*) v=${line#CFG_PORT=}; eval "v=$v"; CFG_PORTS+=("$v") ;;
+          CFG_[A-Z0-9_]*=*) eval "$line" ;;
+        esac
+      done <<EOF
+$out
+EOF
+      CFG_LOADED=1
+      cfg_apply_vars
+    fi
+  else
+    # Backwards compatibility if legacy haos_fresh.img exists without config
+    if [ ! -f "$IMG" ] && [ -f "$H/haos_fresh.img" ]; then
+      IMG="$H/haos_fresh.img"
+      SERIAL_LOG="$H/serial_fresh.log"
+    fi
+  fi
+}
+cfg_need() { [ -f "$CFG" ] || die "$E_NOFILE" "$CFG 不存在（先跑 haosctl config init）"; }
+
+# ---------------- 进程/网络采集 ----------------
 pids_by_argv0() {  # $1 = 可执行文件名
   local p first
   for p in /proc/[0-9]*; do
@@ -104,8 +257,76 @@ swap_kb() { awk '$1=="VmSwap:"{print $2}' "/proc/$1/status" 2>/dev/null; }
 oom_adj() { cat "/proc/$1/oom_score_adj" 2>/dev/null; }
 nthreads(){ awk '$1=="Threads:"{print $2}' "/proc/$1/status" 2>/dev/null; }
 
-# QEMU 的 guest 内存上限（MB）：优先取运行中进程的 -m 参数，其次读配置，最后按 2048。
-# 用于首页把「常驻内存 / 换出内存」显示成 xx / 上限 MB 的对比形式。
+detect_lan_ip() {
+  local ip="" iface=""
+  # 0. Explicit config pin or Android ConnectivityManager hint
+  if [ -n "${CFG_MDNS_LAN_IP:-}" ]; then
+    printf '%s' "$CFG_MDNS_LAN_IP"
+    return 0
+  fi
+  if [ -n "${HAOSCTL_LAN_IP:-}" ]; then
+    printf '%s' "$HAOSCTL_LAN_IP"
+    return 0
+  fi
+  # 1. Try iproute2 when permitted (prefer non-VPN LAN interfaces)
+  if command -v ip >/dev/null 2>&1; then
+    for iface in wlan0 eth0 wlan1 ap0 usb0; do
+      ip=$(ip -4 addr show "$iface" 2>/dev/null | awk '/inet /{print $2; exit}' | cut -d/ -f1)
+      case "${ip:-}" in
+        ''|127.*|198.18.*|198.19.*) ip="" ;;
+        *) break ;;
+      esac
+    done
+    if [ -z "$ip" ]; then
+      ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')
+      case "${ip:-}" in
+        ''|127.*|198.18.*|198.19.*) ip="" ;;
+      esac
+    fi
+    if [ -z "$ip" ]; then
+      ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 \
+        | grep -vE '^(127\.|198\.1[89]\.)' | head -n 1)
+    fi
+  fi
+  # 2. Android 11+ non-root fallback (NETLINK_ROUTE blocked): SIOCGIFADDR ioctl + UDP route probe
+  if [ -z "$ip" ] && command -v python3 >/dev/null 2>&1; then
+    ip=$(python3 - <<'PY' 2>/dev/null || true
+import fcntl, socket, struct
+SIOCGIFADDR = 0x8915
+def valid(addr):
+    if not addr or addr.startswith("127.") or addr.startswith("198.18.") or addr.startswith("198.19.") or addr.startswith("169.254."):
+        return False
+    return True
+for ifname in ("wlan0", "eth0", "wlan1", "ap0", "usb0"):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        res = fcntl.ioctl(s.fileno(), SIOCGIFADDR, struct.pack("256s", ifname.encode()[:15]))
+        cand = socket.inet_ntoa(res[20:24])
+        if valid(cand):
+            print(cand)
+            raise SystemExit(0)
+    except OSError:
+        pass
+    finally:
+        s.close()
+for target in ("10.255.255.255", "192.168.255.254", "172.31.255.254", "1.1.1.1"):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect((target, 80))
+        cand = s.getsockname()[0]
+        if valid(cand):
+            print(cand)
+            raise SystemExit(0)
+    except OSError:
+        pass
+    finally:
+        s.close()
+PY
+)
+  fi
+  printf '%s' "${ip:-}"
+}
+
 qemu_mem_max() {  # $1 = pid
   [ -n "${1:-}" ] && [ -r "/proc/$1/cmdline" ] || return 1
   tr '\000' '\n' < "/proc/$1/cmdline" 2>/dev/null | awk '
@@ -114,6 +335,10 @@ qemu_mem_max() {  # $1 = pid
 }
 
 cfg_mem_max() {
+  if [ -n "${CFG_MEMORY_MB:-}" ]; then
+    printf '%s' "$CFG_MEMORY_MB"
+    return 0
+  fi
   [ -f "$CFG" ] || return 1
   sed -n 's/.*"memory_mb"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$CFG" 2>/dev/null | head -n 1
 }
@@ -128,64 +353,118 @@ etime_sec() {
 }
 
 # 监听端口集合（空格分隔，两端带空格便于 case 匹配）
-listen_set() {  # $1 = tcp|udp
-  local proto=${1:-tcp} flag out=""
+# Android 10+ 非 Root 禁止读 /proc/net/tcp{,6}；不可读时回退 Python bind/connect_ex 探针
+can_read_proc_net() {
+  local proto=${1:-tcp}
+  [ -r "/proc/net/$proto" ] && head -c 1 "/proc/net/$proto" >/dev/null 2>&1
+}
+
+probe_ports_py() {  # $1 = tcp|udp, remaining args = ports to probe
+  local proto=${1:-tcp}; shift
+  [ $# -gt 0 ] || { printf '  '; return 0; }
+  command -v python3 >/dev/null 2>&1 || { printf '  '; return 0; }
+  local out
+  out=$(python3 - "$proto" "$@" <<'PY' 2>/dev/null || true
+import errno, socket, sys
+proto = sys.argv[1]
+ports = []
+for tok in sys.argv[2:]:
+    if tok.isdigit():
+        p = int(tok)
+        if 1 <= p <= 65535 and p not in ports:
+            ports.append(p)
+stype = socket.SOCK_DGRAM if proto == "udp" else socket.SOCK_STREAM
+found = []
+for p in ports:
+    busy = False
+    for addr in ("0.0.0.0", "127.0.0.1"):
+        s = socket.socket(socket.AF_INET, stype)
+        try:
+            s.bind((addr, p))
+        except OSError as e:
+            if e.errno in (errno.EADDRINUSE, errno.EACCES):
+                busy = True
+        finally:
+            s.close()
+        if busy:
+            break
+    if not busy and proto == "tcp":
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(0.15)
+        try:
+            if s.connect_ex(("127.0.0.1", p)) == 0:
+                busy = True
+        except OSError:
+            pass
+        finally:
+            s.close()
+    if busy:
+        found.append(str(p))
+print(" ".join(found))
+PY
+)
+  printf ' %s ' "$out"
+}
+
+listen_set() {  # $1 = tcp|udp, optional remaining args = hint ports for non-root fallback
+  local proto=${1:-tcp}; shift || true
+  local flag out=""
   case "$proto" in
     tcp) flag=t ;;
     udp) flag=u ;;
     *) return 1 ;;
   esac
-  # 注意：只能拼成 -ltn / -lun；-c 是连续模式，会永不退出
-  if command -v netstat >/dev/null 2>&1; then
-    out=$(timeout 5 netstat -l${flag}n 2>/dev/null | awk 'NR>2{print $4}' | sed 's/.*://' \
-          | grep -E '^[0-9]+$' | sort -un | tr '\n' ' ')
-  fi
-  if [ -z "$out" ] && [ -r "/proc/net/$proto" ]; then
-    # 监听态：tcp 只认 0A(LISTEN)；udp 没有 LISTEN，按“本机端口是否被占用”处理（07/87）
-    local sts=0A
-    [ "$proto" = udp ] && sts="07 87"
-    # 不用 strtonum（gawk 专有），手写 hex->dec，保持 POSIX awk 兼容
-    out=$(awk -v sts=" $sts " '
-      function hex2dec(s,   i, c, v, n) {
-        n = 0
-        for (i = 1; i <= length(s); i++) {
-          c = tolower(substr(s, i, 1))
-          v = index("0123456789abcdef", c) - 1
-          if (v < 0) return -1
-          n = n * 16 + v
+  if can_read_proc_net "$proto"; then
+    if command -v netstat >/dev/null 2>&1; then
+      out=$(timeout 5 netstat -l${flag}n 2>/dev/null | awk 'NR>2{print $4}' | sed 's/.*://' \
+            | grep -E '^[0-9]+$' | sort -un | tr '\n' ' ')
+    fi
+    if [ -z "$out" ]; then
+      local sts=0A
+      [ "$proto" = udp ] && sts="07 87"
+      out=$(awk -v sts=" $sts " '
+        function hex2dec(s,   i, c, v, n) {
+          n = 0
+          for (i = 1; i <= length(s); i++) {
+            c = tolower(substr(s, i, 1))
+            v = index("0123456789abcdef", c) - 1
+            if (v < 0) return -1
+            n = n * 16 + v
+          }
+          return n
         }
-        return n
-      }
-      NR > 1 && index(sts, " " $4 " ") > 0 {
-        k = split($2, a, ":")
-        p = hex2dec(a[k])
-        if (p >= 0) print p
-      }' "/proc/net/$proto" "/proc/net/${proto}6" 2>/dev/null | sort -un | tr '\n' ' ')
+        NR > 1 && index(sts, " " $4 " ") > 0 {
+          k = split($2, a, ":")
+          p = hex2dec(a[k])
+          if (p >= 0) print p
+        }' "/proc/net/$proto" "/proc/net/${proto}6" 2>/dev/null | sort -un | tr '\n' ' ')
+    fi
+    printf ' %s ' "$out"
+    return 0
   fi
-  printf ' %s ' "$out"
+  # Non-root Android 10+: probe requested ports via Python bind/connect_ex
+  probe_ports_py "$proto" "$@"
 }
 is_listening() { case "$2" in *" $1 "*) return 0 ;; esac; return 1; }
 
 # ---------------- QEMU monitor ----------------
-# 每次连接都套 timeout，任何情况下都不会挂死调用者
 mon_ok() {
   timeout 3 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/'"$MON_PORT"'"' 2>/dev/null
 }
-mon_raw() {  # $1 = HMP 命令；stdout 为原始输出。命令走位置参数，不拼进脚本
+mon_raw() {  # $1 = HMP 命令；stdout 为原始输出
   timeout 6 bash -c '
     exec 3<>"/dev/tcp/127.0.0.1/'"$MON_PORT"'" || exit 8
     printf "%s\r\n" "$1" >&3
     while IFS= read -r -t 0.6 line <&3; do printf "%s\n" "$line"; done
   ' _ "$1" 2>/dev/null
 }
-mon_send() {  # 只发不取结果（用于 system_powerdown / quit 等）
+mon_send() {
   timeout 5 bash -c '
     exec 3<>"/dev/tcp/127.0.0.1/'"$MON_PORT"'" || exit 8
     printf "%s\r\n" "$1" >&3
     while IFS= read -r -t 0.4 line <&3; do :; done
   ' _ "$1" 2>/dev/null
 }
-# 运行时 hostfwd：每行 "proto host guest"
 mon_ports() {
   mon_raw "info usernet" | awk '
     /HOST_FORWARD/ {
@@ -197,26 +476,6 @@ mon_ports() {
     }'
 }
 
-# ---------------- 配置 ----------------
-CFG_PORTS=()
-cfg_load() {
-  [ -f "$CFG_PY" ] || die "$E_NOFILE" "缺少 $CFG_PY"
-  command -v python3 >/dev/null 2>&1 || die "$E_FAIL" "需要 python3 才能读取配置"
-  local out line v
-  out=$(python3 "$CFG_PY" dump) || exit $?
-  CFG_PORTS=()
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    case "$line" in
-      CFG_PORT=*) v=${line#CFG_PORT=}; eval "v=$v"; CFG_PORTS+=("$v") ;;
-      *) eval "$line" ;;
-    esac
-  done <<EOF
-$out
-EOF
-}
-cfg_need() { [ -f "$CFG" ] || die "$E_NOFILE" "$CFG 不存在（先跑 haosctl config init）"; }
-
 # ---------------- 通用参数解析 ----------------
 CONFIRM=""; FORCE=0; PERSIST=0; DRYRUN=0; NOMDNS=0; NOSSHD=0
 POSITIONAL=()
@@ -225,7 +484,11 @@ parse_flags() {
   POSITIONAL=()
   while [ $# -gt 0 ]; do
     case "$1" in
-      --confirm) CONFIRM=${2:-}; shift 2 ;;
+      --confirm)
+        [ $# -ge 2 ] || die "$E_ARGS" "--confirm 需要指定确认 token"
+        CONFIRM=$2
+        shift 2
+        ;;
       --confirm=*) CONFIRM=${1#--confirm=}; shift ;;
       --force) FORCE=1; shift ;;
       --persist) PERSIST=1; shift ;;
@@ -237,8 +500,7 @@ parse_flags() {
   done
 }
 
-# 安全闸：会中断运行中服务的操作必须显式确认
-require_confirm() {  # $1 = token  $2 = 人类可读描述
+require_confirm() {  # $1 = token  $2 = 描述
   if [ "${HAOSCTL_ALLOW_DESTRUCTIVE:-0}" = 1 ]; then return 0; fi
   if [ -n "$CONFIRM" ] && [ "$CONFIRM" = "$1" ]; then return 0; fi
   err "haosctl: 拒绝执行「$2」——这会中断正在运行的服务。"
@@ -268,32 +530,53 @@ collect() {
   [ -n "${QMEM_MAX:-}" ] || QMEM_MAX=$(cfg_mem_max)
   QMEM_MAX=${QMEM_MAX:-2048}
 
-  # HA UI：8123（2026.4.1），失败再试 8124（2026.12.2 的 80 端口转发）
-  UI_HTTP=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8123/ 2>/dev/null)
+  # 仅在 QEMU 运行时探测 HA UI；8124 只有真正响应时才切换 ui_port
+  UI_HTTP=0
   UI_PORT=8123
-  if [ "${UI_HTTP:-000}" = 000 ]; then
-    UI_HTTP=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8124/ 2>/dev/null)
-    UI_PORT=8124
+  if [ "$QRUN" = 1 ] && command -v curl >/dev/null 2>&1; then
+    local code8123 code8124
+    code8123=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 1 --max-time 2 http://127.0.0.1:8123/ 2>/dev/null || echo 0)
+    code8123=$(jnum "$code8123")
+    if [ "$code8123" != "0" ]; then
+      UI_HTTP=$code8123
+      UI_PORT=8123
+    else
+      code8124=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 1 --max-time 2 http://127.0.0.1:8124/ 2>/dev/null || echo 0)
+      code8124=$(jnum "$code8124")
+      if [ "$code8124" != "0" ]; then
+        UI_HTTP=$code8124
+        UI_PORT=8124
+      fi
+    fi
   fi
-  UI_HTTP=${UI_HTTP:-000}
 
-  L_TCP=$(listen_set tcp)
-  L_UDP=$(listen_set udp)
-
-  # 端口：优先 monitor（运行时真实转发），拿不到则用内置默认表
+  # 端口：优先 monitor，其次 app.config.json，最后内置默认
   PORTS_LINES=""; PORTS_SRC=default
   if [ "$QRUN" = 1 ]; then
     PORTS_LINES=$(mon_ports)
     [ -n "$PORTS_LINES" ] && PORTS_SRC=monitor
+  fi
+  if [ -z "$PORTS_LINES" ] && [ "${#CFG_PORTS[@]}" -gt 0 ]; then
+    PORTS_LINES=$(printf '%s\n' "${CFG_PORTS[@]}")
+    PORTS_SRC=config
   fi
   if [ -z "$PORTS_LINES" ]; then
     PORTS_LINES="tcp 8123 8123
 tcp 8124 80
 tcp 21064 21064
 tcp 21065 21065
-tcp 4357 4357
-tcp 1883 1883"
+tcp 4357 4357"
   fi
+
+  local tcp_hints=(1080) udp_hints=() hp_proto hp_host hp_guest
+  while read -r hp_proto hp_host hp_guest; do
+    [ -n "${hp_proto:-}" ] || continue
+    if [ "$hp_proto" = udp ]; then udp_hints+=("$hp_host"); else tcp_hints+=("$hp_host"); fi
+  done <<EOF
+$PORTS_LINES
+EOF
+  L_TCP=$(listen_set tcp "${tcp_hints[@]}")
+  L_UDP=$(listen_set udp "${udp_hints[@]+"${udp_hints[@]}"}")
 
   MPID=$(mdns_pid); MPID=${MPID:-}
   if [ -n "$MPID" ]; then
@@ -306,7 +589,7 @@ tcp 1883 1883"
     MSVC=$(awk '!/^[[:space:]]*#/ && NF>0' "$MDNS_SVC" | wc -l | tr -d ' ')
     MSVC_SRC=file
   else
-    MSVC=2; MSVC_SRC=builtin
+    MSVC=0; MSVC_SRC=missing
   fi
 
   MEM_AVAIL=$(awk '$1=="MemAvailable:"{print int($2/1024)}' /proc/meminfo 2>/dev/null)
@@ -314,8 +597,9 @@ tcp 1883 1883"
   SWAP_TOTAL=$(awk '$1=="SwapTotal:"{print int($2/1024)}' /proc/meminfo 2>/dev/null)
   SWAP_FREE=$(awk '$1=="SwapFree:"{print int($2/1024)}' /proc/meminfo 2>/dev/null)
   DISK_FREE=$(df -Pk /data 2>/dev/null | tail -1 | awk '{print int($4/1024)}')
+  [ -n "${DISK_FREE:-}" ] || DISK_FREE=$(df -Pk "$H" 2>/dev/null | tail -1 | awk '{print int($4/1024)}')
   IMG_MB=$(du -m "$IMG" 2>/dev/null | cut -f1)
-  if grep -q "$SWAP_FILE" /proc/swaps 2>/dev/null; then SWAP_ACTIVE=1; else SWAP_ACTIVE=0; fi
+  if grep -qF "$SWAP_FILE" /proc/swaps 2>/dev/null; then SWAP_ACTIVE=1; else SWAP_ACTIVE=0; fi
   MEM_AVAIL=${MEM_AVAIL:-0}; MEM_TOTAL=${MEM_TOTAL:-0}
   SWAP_TOTAL=${SWAP_TOTAL:-0}; SWAP_FREE=${SWAP_FREE:-0}
   DISK_FREE=${DISK_FREE:-0}; IMG_MB=${IMG_MB:-0}
@@ -329,29 +613,67 @@ tcp 1883 1883"
   fi
   ROUNDS=${ROUNDS:-0}; REBOOTS=${REBOOTS:-0}; SERIAL_SIZE=${SERIAL_SIZE:-0}
 
-  # HAOS guest 自身的运行时长：取串口日志最后一行的内核时间戳。
-  # 它随 guest 重启（system_reset / reboot）归零，和 QEMU 进程 etime 不同。
-  GUEST_UP=0
-  if [ -f "$SERIAL_LOG" ]; then
-    GUEST_TS=$(tail -c 16000 "$SERIAL_LOG" 2>/dev/null | tr -d '\000' \
-      | grep -oE '\[ *[0-9]+\.[0-9]+\]' | tail -1 | tr -d ' []')
-    case "${GUEST_TS:-}" in
-      ''|*[!0-9.]*) GUEST_UP=0 ;;
-      *) GUEST_UP=${GUEST_TS%%.*} ;;
-    esac
+  # HAOS guest 内核时间戳：未运行为 0；运行中但最近 64KB 日志无内核时间戳时返回 -1（未知）
+  # 避免长时间运行后误归零导致 UI 永远显示「启动中」而漏报「UI 未响应」。
+  if [ "$QRUN" = 0 ]; then
+    GUEST_UP=0
+  else
+    GUEST_UP=-1
+    if [ -f "$SERIAL_LOG" ]; then
+      GUEST_TS=$(tail -c 65536 "$SERIAL_LOG" 2>/dev/null | tr -d '\000\r' \
+        | grep -oE '^\[ *[0-9]+\.[0-9]+\]' | tail -1 | tr -d ' []')
+      case "${GUEST_TS:-}" in
+        ''|*[!0-9.]*) GUEST_UP=-1 ;;
+        *) GUEST_UP=${GUEST_TS%%.*} ;;
+      esac
+    fi
   fi
-  GUEST_UP=${GUEST_UP:-0}
 
-  ATRY=$(mtype -i "$IMG@@1048576" ::/EFI/BOOT/grubenv 2>/dev/null | tr -d '#' \
-         | awk -F= '$1=="A_TRY"{print $2; exit}')
+  ATRY=""
+  if [ -f "$IMG" ] && command -v mtype >/dev/null 2>&1; then
+    ATRY=$(mtype -i "$IMG@@1048576" ::/EFI/BOOT/grubenv 2>/dev/null | tr -d '#' \
+           | awk -F= '$1=="A_TRY"{print $2; exit}')
+  fi
   if [ -n "${ATRY:-}" ]; then ATRY_OK=1; else ATRY_OK=0; ATRY=0; fi
+
+  # Detect boot.stage (v3.1 contract):
+  # stopped | uefi | kernel | first_boot_resize | multi_user | supervisor_pulling | ready | rescue
+  BOOT_STAGE="stopped"
+  if [ "$QRUN" = 1 ]; then
+    if [ "$UI_HTTP" -ge 200 ] && [ "$UI_HTTP" -lt 400 ] 2>/dev/null; then
+      BOOT_STAGE="ready"
+    elif [ "$ATRY_OK" = 1 ] && [ "${ATRY:-0}" -ge 3 ] 2>/dev/null; then
+      BOOT_STAGE="rescue"
+    else
+      BOOT_STAGE="uefi"
+      if [ -f "$SERIAL_LOG" ] && [ "$SERIAL_SIZE" -gt 0 ]; then
+        local tail_txt cur_boot
+        tail_txt=$(tail -c 131072 "$SERIAL_LOG" 2>/dev/null | tr -d '\000\r')
+        # Inspect only the latest kernel boot segment so GRUB menu strings never cause false positives
+        cur_boot=$(printf '%s\n' "$tail_txt" | awk '/Linux version/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}')
+        if [ -z "$cur_boot" ]; then
+          cur_boot="$tail_txt"
+        fi
+        if printf '%s' "$cur_boot" | grep -qE "Booting ['\"]?Slot [AB] \(rescue|You are in emergency mode|Give root password for maintenance|Enter root password for maintenance|sulogin"; then
+          BOOT_STAGE="rescue"
+        elif printf '%s' "$cur_boot" | grep -qE 'hassio-supervisor|haos-supervisor|supervisor\.service|Pulling |Downloading .*homeassistant|Updating Home Assistant|homeassistant login:|Welcome to Home Assistant CLI'; then
+          BOOT_STAGE="supervisor_pulling"
+        elif printf '%s' "$cur_boot" | grep -qE 'Reached target Multi-User System|Started Docker Application Container Engine'; then
+          BOOT_STAGE="multi_user"
+        elif printf '%s' "$cur_boot" | grep -qE 'ata resizing|data resizing|hassos-expand|growpart|resize2fs|reboot: Restarting system' || [ "$REBOOTS" -ge 1 ]; then
+          BOOT_STAGE="first_boot_resize"
+        elif printf '%s' "$cur_boot" | grep -q 'Linux version' || [ "$ROUNDS" -ge 1 ]; then
+          BOOT_STAGE="kernel"
+        fi
+      fi
+    fi
+  fi
 
   SSHD=$(sshd_pid); if [ -n "$SSHD" ]; then SSHD_RUN=1; else SSHD_RUN=0; fi
   if [ -n "$(pids_by_argv0 com.github.shadowsocks | head -1)" ]; then SS_RUN=1; else SS_RUN=0; fi
   if is_listening 1080 "$L_TCP"; then SS_1080=1; else SS_1080=0; fi
 
-  LAN_IP=$(ip -4 addr show wlan0 2>/dev/null | awk '/inet /{print $2; exit}' | cut -d/ -f1)
-  LAN_IP=${LAN_IP:-}
+  LAN_IP=$(detect_lan_ip)
 
   if command -v tmux >/dev/null 2>&1; then
     if tmux has-session -t haos 2>/dev/null; then TMUX_HAOS=1; else TMUX_HAOS=0; fi
@@ -396,11 +718,11 @@ emit_json() {
   printf '"mdns":{"running":%s,"pid":%s,"rss_kb":%s,"oom_score_adj":%s,"services":%s,"services_source":%s},' \
     "$(jbool "$MRUN")" "$(jnum "${MPID:-0}")" "$(jnum "$MRSS_KB")" "$(jnum "$MADJ")" \
     "$(jnum "$MSVC")" "$(jstr "$MSVC_SRC")"
-  printf '"system":{"mem_available_mb":%s,"mem_total_mb":%s,"swap_total_mb":%s,"swap_free_mb":%s,"swap_file_active":%s,"disk_free_mb":%s,"image_mb":%s,"lan_ip":%s},' \
+  printf '"system":{"mem_available_mb":%s,"mem_total_mb":%s,"swap_total_mb":%s,"swap_free_mb":%s,"swap_file_active":%s,"disk_free_mb":%s,"disk_min_free_mb":%s,"image_mb":%s,"lan_ip":%s},' \
     "$(jnum "$MEM_AVAIL")" "$(jnum "$MEM_TOTAL")" "$(jnum "$SWAP_TOTAL")" "$(jnum "$SWAP_FREE")" \
-    "$(jbool "$SWAP_ACTIVE")" "$(jnum "$DISK_FREE")" "$(jnum "$IMG_MB")" "$(jstr "$LAN_IP")"
-  printf '"boot":{"rounds":%s,"reboots":%s,"a_try":%s,"guest_uptime_sec":%s},' \
-    "$(jnum "$ROUNDS")" "$(jnum "$REBOOTS")" "$atry_json" "$(jnum "$GUEST_UP")"
+    "$(jbool "$SWAP_ACTIVE")" "$(jnum "$DISK_FREE")" "$(jnum "$DISK_MIN_FREE_MB")" "$(jnum "$IMG_MB")" "$(jstr "$LAN_IP")"
+  printf '"boot":{"rounds":%s,"reboots":%s,"a_try":%s,"guest_uptime_sec":%s,"stage":%s},' \
+    "$(jnum "$ROUNDS")" "$(jnum "$REBOOTS")" "$atry_json" "$(jnum "$GUEST_UP")" "$(jstr "${BOOT_STAGE:-stopped}")"
   printf '"sshd":{"running":%s,"pid":%s,"port":8022},' "$(jbool "$SSHD_RUN")" "$(jnum "${SSHD:-0}")"
   printf '"ss":{"running":%s,"vpn_port_1080":%s},' "$(jbool "$SS_RUN")" "$(jbool "$SS_1080")"
   printf '"tmux":{"haos":%s,"mon":%s},' "$(jbool "$TMUX_HAOS")" "$(jbool "$TMUX_MON")"
@@ -439,8 +761,8 @@ EOF
     "$MRUN" "${MPID:-0}" "$MRSS_KB" "$MADJ" "$MSVC" "$MSVC_SRC"
   printf 'system  : memAvail=%s/%sMB swap=%s/%sMB (file=%s) diskFree=%sMB image=%sMB lan=%s\n' \
     "$MEM_AVAIL" "$MEM_TOTAL" "$SWAP_FREE" "$SWAP_TOTAL" "$SWAP_ACTIVE" "$DISK_FREE" "$IMG_MB" "$LAN_IP"
-  printf 'boot    : rounds=%s reboots=%s A_TRY=%s guestUp=%ss\n' "$ROUNDS" "$REBOOTS" \
-    "$( [ "$ATRY_OK" = 1 ] && printf '%s' "$ATRY" || printf 'n/a' )" "$GUEST_UP"
+  printf 'boot    : rounds=%s reboots=%s A_TRY=%s guestUp=%ss stage=%s\n' "$ROUNDS" "$REBOOTS" \
+    "$( [ "$ATRY_OK" = 1 ] && printf '%s' "$ATRY" || printf 'n/a' )" "$GUEST_UP" "${BOOT_STAGE:-stopped}"
   printf 'sshd    : running=%s pid=%s\n' "$SSHD_RUN" "${SSHD:-0}"
   printf 'ss      : running=%s 1080=%s\n' "$SS_RUN" "$SS_1080"
   printf 'tmux    : haos=%s mon=%s\n' "$TMUX_HAOS" "$TMUX_MON"
@@ -448,15 +770,11 @@ EOF
 }
 
 cmd_status() {
-  need_root
   collect
   if [ "${1:-}" = "--json" ]; then emit_json; else emit_text; fi
 }
 
 # ---------------- logs ----------------
-# logs tail <serial|mdns> <offset> <lines>
-#   offset < 0 或超过文件大小 → 返回最近 lines 行的基线，并给出新的 offset
-#   offset >= 0              → 只返回该字节偏移之后的新增内容
 cmd_logs_tail() {
   local src=${1:-serial} off=${2:--1} lines=${3:-200} f
   case "$src" in
@@ -465,13 +783,13 @@ cmd_logs_tail() {
     *) die "$E_ARGS" "未知日志 '$src'（可选：serial | qemu | mdns）" ;;
   esac
   [ -f "$f" ] || die "$E_NOFILE" "日志不存在：$f"
-  case "$off" in ''|*[!0-9-]*) die "$E_ARGS" "offset 必须是整数" ;; esac
-  case "$lines" in ''|*[!0-9]*) die "$E_ARGS" "lines 必须是非负整数" ;; esac
+  [[ "$off" =~ ^-?[0-9]+$ ]] || die "$E_ARGS" "offset 必须是整数"
+  [[ "$lines" =~ ^[0-9]+$ ]] || die "$E_ARGS" "lines 必须是非负整数"
   python3 - "$f" "$src" "$off" "$lines" <<'PY'
 import json, os, sys
 
 path, src, offset, lines = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
-CAP = 131072           # 单次增量上限
+CAP = 131072           # 单次增量上限 128 KB
 BASE_WINDOW = 524288   # 基线最多回看 512 KB
 size = os.path.getsize(path)
 reset = False
@@ -483,9 +801,11 @@ if offset < 0 or offset > size:
     start = max(0, size - BASE_WINDOW)
     with open(path, 'rb') as f:
         f.seek(start)
-        data = f.read(size - start)
+        raw = f.read(size - start)
     if lines > 0:
-        data = b'\n'.join(data.splitlines()[-lines:])
+        ends_nl = raw.endswith(b'\n')
+        sliced = b'\n'.join(raw.splitlines()[-lines:])
+        data = sliced + (b'\n' if (ends_nl and sliced) else b'')
     else:
         data = b''
 else:
@@ -516,7 +836,6 @@ PY
 }
 
 cmd_logs() {
-  need_root
   local what=${1:-serial}
   if [ "$what" = "tail" ]; then
     shift
@@ -524,7 +843,7 @@ cmd_logs() {
     return
   fi
   local n=${2:-200} f
-  case "$n" in ''|*[!0-9]*) die "$E_ARGS" "行数必须是非负整数" ;; esac
+  [[ "$n" =~ ^[0-9]+$ ]] || die "$E_ARGS" "行数必须是非负整数"
   case "$what" in
     serial|qemu) f="$SERIAL_LOG" ;;
     mdns)        f="$MDNS_LOG" ;;
@@ -536,7 +855,6 @@ cmd_logs() {
 
 # ---------------- monitor ----------------
 cmd_monitor() {
-  need_root
   parse_flags "$@"
   local cmd=${POSITIONAL[0]:-}
   [ -n "$cmd" ] || die "$E_ARGS" '用法：haosctl monitor "<HMP>"'
@@ -544,20 +862,18 @@ cmd_monitor() {
     *[$'\n\r']*) die "$E_ARGS" "命令里不允许换行" ;;
   esac
   [ "${#cmd}" -le 200 ] || die "$E_ARGS" "命令过长"
-  # 只允许安全字符，避免把任意内容塞进 monitor
   case "$cmd" in
     *[!A-Za-z0-9_:.,=\ -]*) die "$E_ARGS" "HMP 含非法字符" ;;
   esac
 
   local verb=${cmd%% *}
   case "$verb" in
-    info|help) : ;;
-    hostfwd_add) : ;;
+    info|help|hostfwd_add) : ;;
     hostfwd_remove)
       require_confirm "remove-port" "运行时移除端口转发" || exit "$E_CONFIRM" ;;
     system_reset|system_powerdown|quit|stop)
       require_confirm "stop-qemu" "复位/关闭 QEMU" || exit "$E_CONFIRM" ;;
-    *) die "$E_ARGS" "不支持的 HMP：$verb（允许：info/help/hostfwd_add/hostfwd_remove/system_reset/system_powerdown/quit）" ;;
+    *) die "$E_ARGS" "不支持的 HMP：$verb（允许：info/help/hostfwd_add/hostfwd_remove/system_reset/system_powerdown/quit/stop）" ;;
   esac
 
   mon_ok || die "$E_MON" "monitor 不可达（127.0.0.1:$MON_PORT），QEMU 可能未运行"
@@ -566,7 +882,6 @@ cmd_monitor() {
 
 # ---------------- ports ----------------
 cmd_ports() {
-  need_root
   parse_flags "$@"
   local sub=${POSITIONAL[0]:-}
   case "$sub" in
@@ -578,9 +893,17 @@ cmd_ports() {
 }
 
 ports_list() {
-  local runtime="" cfgjson="" first=1 proto host guest lis
-  L_TCP=$(listen_set tcp); L_UDP=$(listen_set udp)
+  local runtime="" first=1 proto host guest lis
   runtime=$(mon_ports 2>/dev/null || true)
+  local tcp_h=() udp_h=()
+  while read -r proto host guest; do
+    [ -n "${proto:-}" ] || continue
+    if [ "$proto" = udp ]; then udp_h+=("$host"); else tcp_h+=("$host"); fi
+  done <<EOF
+$runtime
+EOF
+  L_TCP=$(listen_set tcp "${tcp_h[@]+"${tcp_h[@]}"}")
+  L_UDP=$(listen_set udp "${udp_h[@]+"${udp_h[@]}"}")
   printf '{"ok":true,"runtime":['
   first=1
   while read -r proto host guest; do
@@ -599,7 +922,7 @@ $runtime
 EOF
   printf '],"config":'
   if [ -f "$CFG" ]; then
-    python3 "$CFG_PY" get ports 2>/dev/null || printf '[]'
+    HAOSCTL_CONFIG="$CFG" python3 "$CFG_PY" get ports 2>/dev/null || printf '[]'
   else
     printf '[]'
   fi
@@ -615,8 +938,10 @@ ports_add() {
   [ "$host" -ge 1 ] && [ "$host" -le 65535 ] || die "$E_ARGS" "宿主端口超出范围"
   [ "$guest" -ge 1 ] && [ "$guest" -le 65535 ] || die "$E_ARGS" "guest 端口超出范围"
 
+  mon_ok || die "$E_MON" "monitor 不可达（127.0.0.1:$MON_PORT），QEMU 可能未运行"
+
   local set
-  if [ "$proto" = udp ]; then set=$(listen_set udp); else set=$(listen_set tcp); fi
+  if [ "$proto" = udp ]; then set=$(listen_set udp "$host"); else set=$(listen_set tcp "$host"); fi
   if is_listening "$host" "$set"; then
     die "$E_PORT" "宿主端口 $proto:$host 已被占用"
   fi
@@ -631,7 +956,7 @@ ports_add() {
   fi
 
   if [ "$PERSIST" = 1 ]; then
-    python3 "$CFG_PY" add-port "$proto" "$host" "$guest" >/dev/null \
+    HAOSCTL_CONFIG="$CFG" python3 "$CFG_PY" add-port "$proto" "$host" "$guest" >/dev/null \
       || die "$E_FAIL" "运行时已生效，但写入配置失败"
   fi
   printf '{"ok":true,"added":{"proto":%s,"host":%s,"guest":%s},"persisted":%s}\n' \
@@ -645,6 +970,7 @@ ports_remove() {
   case "$host" in ''|*[!0-9]*) die "$E_ARGS" "端口必须是数字" ;; esac
 
   require_confirm "remove-port" "运行时移除端口转发 $proto:$host" || exit "$E_CONFIRM"
+  mon_ok || die "$E_MON" "monitor 不可达（127.0.0.1:$MON_PORT），QEMU 可能未运行"
 
   mon_raw "hostfwd_remove net0 $proto::$host" >/dev/null 2>&1
   if mon_ports | awk -v p="$proto" -v h="$host" '$1==p && $2==h {found=1} END{exit !found}'; then
@@ -652,14 +978,14 @@ ports_remove() {
   fi
 
   if [ "$PERSIST" = 1 ]; then
-    python3 "$CFG_PY" remove-port "$proto" "$host" >/dev/null \
+    HAOSCTL_CONFIG="$CFG" python3 "$CFG_PY" remove-port "$proto" "$host" >/dev/null \
       || die "$E_FAIL" "运行时已移除，但写入配置失败"
   fi
   printf '{"ok":true,"removed":{"proto":%s,"host":%s},"persisted":%s}\n' \
     "$(jstr "$proto")" "$(jnum "$host")" "$(jbool "$PERSIST")"
 }
 
-# ---------------- guest 串口（自动探测用） ----------------
+# ---------------- guest 串口 ----------------
 guest_pipe_ok() { [ -p "$H/work/ser.in" ] && [ -p "$H/work/ser.out" ]; }
 
 guest_extract() {  # $1=偏移 $2=开始标记 $3=结束标记
@@ -685,15 +1011,25 @@ sys.stdout.write('\n'.join(out))
 PY
 }
 
-# HAOS 串口 getty 已登录时就是 root shell；若在 login: 提示则发 root（无口令）。
 guest_ensure_shell() {
-  local m s i
+  local m s i last_ln
   m="__HKE_$$_$(date +%s)__"
-  # 串口可能被残留前台进程（如未结束的 docker exec）或别的会话占用：先 Ctrl-C 复位
   printf '\003' > "$H/work/ser.in" 2>/dev/null || return 1
   sleep 0.3
-  printf '\n' > "$H/work/ser.in" 2>/dev/null || return 1
-  sleep 0.5
+  # If sitting at a login prompt, send 'root' directly instead of feeding 'echo ...' as username
+  last_ln=$(tail -c 2048 "$SERIAL_LOG" 2>/dev/null | tr -d '\000\r' | grep -v '^[[:space:]]*$' | tail -n 1 || true)
+  case "$last_ln" in
+    *login:*|*Password:*)
+      printf '\003\n' > "$H/work/ser.in" 2>/dev/null || true
+      sleep 1.0
+      printf 'root\n' > "$H/work/ser.in" 2>/dev/null || return 1
+      sleep 2.0
+      ;;
+    *)
+      printf '\n' > "$H/work/ser.in" 2>/dev/null || return 1
+      sleep 0.5
+      ;;
+  esac
   s=$(stat -c %s "$SERIAL_LOG" 2>/dev/null || echo 0)
   printf 'echo %s\n' "$m" > "$H/work/ser.in" 2>/dev/null || return 1
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -702,8 +1038,10 @@ guest_ensure_shell() {
     fi
     sleep 0.5
   done
+  printf '\003\n' > "$H/work/ser.in" 2>/dev/null || true
+  sleep 1.0
   printf 'root\n' > "$H/work/ser.in" 2>/dev/null || return 1
-  sleep 1.5
+  sleep 2.0
   s=$(stat -c %s "$SERIAL_LOG" 2>/dev/null || echo 0)
   printf 'echo %s\n' "$m" > "$H/work/ser.in" 2>/dev/null || return 1
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -715,14 +1053,12 @@ guest_ensure_shell() {
   return 1
 }
 
-# 把 block 文件送进 guest shell，等结束标记，输出标记之间的文本
 guest_run_block() {  # $1=block 文件 $2=超时秒
   local bf=$1 to=${2:-45} b e s i
   [ -f "$bf" ] || { err "haosctl: 缺少 block 文件 $bf"; return 1; }
   b="__HKB_$$_$(date +%s)__"
   e="__HKE_$$_$(date +%s)__"
   s=$(stat -c %s "$SERIAL_LOG" 2>/dev/null || echo 0)
-  # 逐行小延迟写入：一次性 cat 会在串口上丢字符/丢行（尤其长命令）。
   {
     printf 'echo %s\n' "$b"
     while IFS= read -r line || [ -n "$line" ]; do
@@ -746,13 +1082,27 @@ guest_run_block() {  # $1=block 文件 $2=超时秒
 
 # ---------------- mdns ----------------
 mdns_validate_table() {
+  local target=${1:-$MDNS_SVC}
   [ -x "$MDNS_BIN" ] || die "$E_NOFILE" "缺少 $MDNS_BIN"
-  [ -f "$MDNS_SVC" ] || die "$E_NOFILE" "缺少 $MDNS_SVC"
-  "$MDNS_BIN" -C -c "$MDNS_SVC" >/dev/null 2>"$TMPDIR/mdns_check.err" || {
+  [ -f "$target" ] || die "$E_NOFILE" "缺少 $target"
+  "$MDNS_BIN" -C -c "$target" >/dev/null 2>"$RUN_TMP/mdns_check.err" || {
     err "haosctl: 服务表校验失败，已拒绝操作（运行中的 hk_mdns 未被触碰）"
-    cat "$TMPDIR/mdns_check.err" >&2
+    cat "$RUN_TMP/mdns_check.err" >&2
     exit "$E_FAIL"
   }
+}
+
+mdns_stop_pid() {
+  local pid=$1 i
+  [ -n "$pid" ] || return 0
+  kill "$pid" 2>/dev/null || true
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 0.3
+  done
+  kill -9 "$pid" 2>/dev/null || true
+  sleep 0.3
+  ! kill -0 "$pid" 2>/dev/null
 }
 
 mdns_start() {
@@ -762,46 +1112,60 @@ mdns_start() {
     printf '{"ok":true,"already_running":true,"pid":%s}\n' "$(jnum "$pid")"
     return 0
   fi
-  mdns_validate_table
-  lan=$(ip -4 addr show wlan0 2>/dev/null | awk '/inet /{print $2; exit}' | cut -d/ -f1)
-  lan=${lan:-192.168.1.100}
-  setsid nohup "$MDNS_BIN" -c "$MDNS_SVC" -i "$lan" > "$MDNS_LOG" 2>&1 < /dev/null &
+  mdns_validate_table "$MDNS_SVC"
+  lan=$(detect_lan_ip)
+  [ -n "$lan" ] || die "$E_FAIL" "无法确定手机 LAN IP（请连接 Wi-Fi 或在 app.config.json 配置 mdns.lan_ip）"
+  setsid nohup "$MDNS_BIN" -c "$MDNS_SVC" -i "$lan" > "$MDNS_LOG" 2>&1 < /dev/null 200>&- 201>&- &
   sleep 1.2
   pid=$(mdns_pid)
   if [ -z "$pid" ]; then
-    err "haosctl: hk_mdns 启动失败（5353 可能被占用）"
+    err "haosctl: hk_mdns 启动失败（5353 端口被占用或组播加入失败）"
     tail -n 5 "$MDNS_LOG" >&2 2>/dev/null
     exit "$E_FAIL"
   fi
-  echo -1000 > "/proc/$pid/oom_score_adj" 2>/dev/null
+  echo -1000 > "/proc/$pid/oom_score_adj" 2>/dev/null || true
   printf '{"ok":true,"pid":%s,"lan_ip":%s}\n' "$(jnum "$pid")" "$(jstr "$lan")"
 }
 
 mdns_reload() {
-  local pid i
-  mdns_validate_table
+  local pid
+  mdns_validate_table "$MDNS_SVC"
   pid=$(mdns_pid)
   if [ -n "$pid" ]; then
-    kill "$pid" 2>/dev/null
-    for i in 1 2 3 4 5 6 7 8 9 10; do
-      kill -0 "$pid" 2>/dev/null || break
-      sleep 0.3
-    done
+    mdns_stop_pid "$pid" || die "$E_FAIL" "无法停止旧的 hk_mdns 进程 ($pid)"
   fi
   mdns_start
 }
 
+# Atomic validate-then-replace from stdin so live hk_mdns.services.txt is never corrupted
+mdns_set() {
+  local svc_dir tmp_svc
+  svc_dir=$(dirname "$MDNS_SVC")
+  mkdir -p "$svc_dir" 2>/dev/null || true
+  tmp_svc=$(mktemp "$svc_dir/.hk_mdns.services.XXXXXX") || die "$E_FAIL" "无法创建临时服务表"
+  cat > "$tmp_svc" || { rm -f "$tmp_svc"; die "$E_FAIL" "读取 stdin 失败"; }
+  if ! "$MDNS_BIN" -C -c "$tmp_svc" >/dev/null 2>"$RUN_TMP/mdns_check.err"; then
+    err "haosctl: 服务表校验失败，未修改线上文件"
+    cat "$RUN_TMP/mdns_check.err" >&2
+    rm -f "$tmp_svc"
+    exit "$E_ARGS"
+  fi
+  chmod 644 "$tmp_svc" 2>/dev/null || true
+  [ -f "$MDNS_SVC" ] && cp -f "$MDNS_SVC" "$MDNS_SVC.bak" 2>/dev/null || true
+  mv -f "$tmp_svc" "$MDNS_SVC" || { rm -f "$tmp_svc"; die "$E_FAIL" "原子替换 $MDNS_SVC 失败"; }
+  mdns_reload
+}
+
 cmd_mdns() {
-  need_root
   parse_flags "$@"
-  local sub=${POSITIONAL[0]:-status} pid rss adj svc
+  local sub=${POSITIONAL[0]:-status} pid rss adj svc src
   case "$sub" in
     status)
       pid=$(mdns_pid)
       if [ -f "$MDNS_SVC" ]; then
         svc=$(awk '!/^[[:space:]]*#/ && NF>0' "$MDNS_SVC" | wc -l | tr -d ' '); src=file
       else
-        svc=2; src=builtin
+        svc=0; src=missing
       fi
       if [ -n "$pid" ]; then
         rss=$(rss_kb "$pid"); adj=$(oom_adj "$pid")
@@ -814,50 +1178,32 @@ cmd_mdns() {
       ;;
     start) mdns_start ;;
     stop)
-      require_confirm "mdns-down" "停止 hk_mdns（HomeKit 发现会短暂中断）" || exit "$E_CONFIRM"
+      require_confirm "mdns-down" "停止 hk_mdns（HomeKit/mDNS 发现会短暂中断）" || exit "$E_CONFIRM"
       pid=$(mdns_pid)
       if [ -z "$pid" ]; then
         printf '{"ok":true,"stopped":false,"reason":"not_running"}\n'; exit "$E_NOTRUN"
       fi
-      kill "$pid" 2>/dev/null
-      for i in 1 2 3 4 5 6 7 8 9 10; do
-        kill -0 "$pid" 2>/dev/null || break
-        sleep 0.3
-      done
+      mdns_stop_pid "$pid" || die "$E_FAIL" "无法停止 hk_mdns ($pid)"
       printf '{"ok":true,"stopped":true,"pid":%s}\n' "$(jnum "$pid")"
       ;;
-    reload)
-      # 先校验服务表，不通过就完全不碰运行中的进程
-      mdns_reload
-      ;;
+    reload) mdns_reload ;;
+    set) mdns_set ;;
     autodetect) mdns_autodetect ;;
-    *) die "$E_ARGS" "用法：mdns start|stop|reload|status|autodetect [--dry-run]" ;;
+    *) die "$E_ARGS" "用法：mdns start|stop|reload|status|set|autodetect [--dry-run]" ;;
   esac
 }
 
-# 自动探测：在 guest 的 HA 容器内枚举所有 mDNS 服务类型，按规则生成本机需要广播的服务。
-# 规则：
-#   1. 枚举 _services._dns-sd._udp.local.，逐个类型浏览（并额外包含 _hap / _home-assistant）；
-#   2. 只收 advertised address 属于本机的实例（手机 LAN IP / guest slirp 10.0.2.x /
-#      已知内部 id）——排除 LAN 上其它设备（AirPlay/Yeelight 等）；
-#   3. _hap._tcp 沿用 11 字段 HomeKit 格式；其它类型写 4 字段通用格式
-#      （type|instance|port|txt，TXT 百分号转义，guest IP:端口改写为 LAN IP:映射端口）；
-#   4. 端口按 (proto,guest) 取运行时 hostfwd；没有则自动补 TCP/UDP hostfwd（运行时 + 持久化）；
-#   5. 只替换 TSV 里的 managed 块，手工条目保留；未发现服务时不动原表；
-#   6. 候选表先过 hk_mdns -C，通过后才替换并 reload。
 mdns_autodetect() {
-  need_root
+  acquire_lock serial 60
   local dry="$DRYRUN" lan tmp summary det
   guest_pipe_ok || die "$E_NOFILE" "串口管道不存在：需由 haosctl 启动的 QEMU（work/ser.in）"
   command -v python3 >/dev/null 2>&1 || die "$E_FAIL" "需要 python3"
   guest_ensure_shell || die "$E_FAIL" "无法进入 guest 串口 shell"
 
-  lan=$(ip -4 addr show wlan0 2>/dev/null | awk '/inet /{print $2; exit}' | cut -d/ -f1)
-  [ -n "$lan" ] || lan=$(python3 "$CFG_PY" get mdns.lan_ip 2>/dev/null | tr -d '"')
+  lan=$(detect_lan_ip)
   [ -n "$lan" ] || die "$E_FAIL" "无法确定手机 LAN IP"
 
-  mkdir -p "$TMPDIR" 2>/dev/null || true
-  tmp="$TMPDIR/hkdetect.$$"
+  tmp="$RUN_TMP/hkdetect"
   cat > "$tmp.py" <<'PY'
 import base64, json, time
 from zeroconf import Zeroconf, ServiceBrowser
@@ -951,6 +1297,24 @@ try:
                     listen[p[0]].add(int(tok))
 except FileNotFoundError:
     pass
+
+import errno as _errno, socket as _socket
+def port_is_busy(proto, port):
+    if port in listen[proto]:
+        return True
+    if listen[proto]:
+        return False
+    stype = _socket.SOCK_DGRAM if proto == 'udp' else _socket.SOCK_STREAM
+    for addr in ('0.0.0.0', '127.0.0.1'):
+        s = _socket.socket(_socket.AF_INET, stype)
+        try:
+            s.bind((addr, port))
+        except OSError as e:
+            if e.errno in (_errno.EADDRINUSE, _errno.EACCES):
+                return True
+        finally:
+            s.close()
+    return False
 
 def parse_existing(path):
     manual, managed = [], []
@@ -1051,15 +1415,14 @@ for sv in services:
     new_fwd = False
     if (proto, guest) in runtime:
         host = runtime[(proto, guest)]
-    elif guest >= 1024 and guest not in listen[proto] and (proto, guest) not in used:
+    elif guest >= 1024 and not port_is_busy(proto, guest) and (proto, guest) not in used:
         host = guest
         new_fwd = True
     else:
-        # 特权端口或冲突：从高段找空闲宿主端口
         base = guest + 1 if guest >= 1024 else 41000
         host = 0
         for p in range(base, min(65535, base + 200) + 1):
-            if p not in listen[proto] and (proto, p) not in used:
+            if not port_is_busy(proto, p) and (proto, p) not in used:
                 host = p
                 new_fwd = True
                 break
@@ -1075,12 +1438,11 @@ for sv in services:
             v = '' if v is None else str(v)
             v = v.replace('|', ' ').replace('\n', ' ').strip()
             return v if v else d
-        rows.append([g('type', '_hap._tcp.local.') or '_hap._tcp.local.', name,
+        rows.append([stype, name,
                      str(host), g('md', 'HASS Bridge'), g('id'), g('c#', '1'),
                      g('s#', '1'), g('ff', '0'), g('ci', '2'), g('sf', '0'), g('sh')])
         continue
 
-    # generic service: rewrite guest IP:port inside TXT to the LAN mapping
     repl = []
     for a in (sv.get('addresses') or []):
         a = str(a)
@@ -1147,7 +1509,6 @@ PY
 
   if [ "$dry" = 1 ]; then
     printf '%s\n' "$summary"
-    rm -f "$tmp.py" "$tmp.block" "$tmp.json" "$tmp.ports" "$tmp.listen" "$tmp.candidate" "$tmp.needs" 2>/dev/null
     return 0
   fi
   if [ "$det" -lt 1 ]; then
@@ -1162,29 +1523,48 @@ PY
     exit "$E_FAIL"
   }
 
-  # 先补 hostfwd，全部成功后才替换服务表
-  local proto h g
+  # 先补 hostfwd 并逐条校验生效；若中途失败则回滚本次已添加的转发
+  local proto h g added_rt=() item
   if [ -s "$tmp.needs" ]; then
+    mon_ok || die "$E_MON" "monitor 不可达，无法添加端口转发"
     while read -r proto h g; do
       [ -n "$proto" ] || continue
-      mon_raw "hostfwd_add net0 $proto::$h-:$g" >/dev/null 2>&1 || {
-        err "haosctl: 无法添加 hostfwd $proto:$h->$g（端口可能被占用），未改动服务表"
+      mon_raw "hostfwd_add net0 $proto::$h-:$g" >/dev/null 2>&1 || true
+      if ! mon_ports | awk -v p="$proto" -v hp="$h" -v gp="$g" '$1==p && $2==hp && $3==gp {found=1} END{exit !found}'; then
+        err "haosctl: 无法添加 hostfwd $proto:$h->$g（端口可能被占用），正在回滚并保持服务表不变"
+        for item in "${added_rt[@]+"${added_rt[@]}"}"; do
+          set -- $item
+          mon_raw "hostfwd_remove net0 $1::$2" >/dev/null 2>&1 || true
+        done
         exit "$E_PORT"
-      }
+      fi
+      added_rt+=("$proto $h")
     done < "$tmp.needs"
   fi
 
-  [ -f "$MDNS_SVC" ] && cp -f "$MDNS_SVC" "$MDNS_SVC.bak-autodetect" 2>/dev/null
-  cp -f "$tmp.candidate" "$MDNS_SVC" || die "$E_FAIL" "写入 $MDNS_SVC 失败"
+  local svc_dir staged
+  svc_dir=$(dirname "$MDNS_SVC")
+  mkdir -p "$svc_dir" 2>/dev/null || true
+  staged=$(mktemp "$svc_dir/.hk_mdns.auto.XXXXXX") || die "$E_FAIL" "无法创建暂存文件"
+  cp -f "$tmp.candidate" "$staged" || { rm -f "$staged"; die "$E_FAIL" "复制候选服务表失败"; }
+  chmod 644 "$staged" 2>/dev/null || true
+  [ -f "$MDNS_SVC" ] && cp -f "$MDNS_SVC" "$MDNS_SVC.bak-autodetect" 2>/dev/null || true
+  mv -f "$staged" "$MDNS_SVC" || { rm -f "$staged"; die "$E_FAIL" "原子写入 $MDNS_SVC 失败"; }
 
   if [ -s "$tmp.needs" ]; then
     while read -r proto h g; do
       [ -n "$proto" ] || continue
-      python3 "$CFG_PY" add-port "$proto" "$h" "$g" >/dev/null 2>&1 || err "haosctl: 端口持久化失败 $proto:$h->$g（继续）"
+      HAOSCTL_CONFIG="$CFG" python3 "$CFG_PY" add-port "$proto" "$h" "$g" >/dev/null 2>&1 \
+        || err "haosctl: 端口持久化失败 $proto:$h->$g（继续）"
     done < "$tmp.needs"
   fi
 
-  mdns_reload >/dev/null 2>&1 || err "haosctl: 服务表已更新，但 hk_mdns reload 失败"
+  local reloaded=0
+  if mdns_reload >/dev/null 2>&1; then
+    reloaded=1
+  else
+    err "haosctl: 服务表已更新，但 hk_mdns reload 失败"
+  fi
 
   local added
   added=$(python3 - "$tmp.needs" <<'PY'
@@ -1200,42 +1580,41 @@ except FileNotFoundError:
 print(json.dumps(rows))
 PY
 )
-  printf '%s' "$summary" | ADDED_JSON="$added" python3 -c '
+  printf '%s' "$summary" | ADDED_JSON="$added" RELOADED="$reloaded" python3 -c '
 import json, os, sys
 d = json.load(sys.stdin)
 d["applied"] = True
-d["reloaded"] = True
+d["reloaded"] = os.environ.get("RELOADED") == "1"
 d["added_ports"] = json.loads(os.environ.get("ADDED_JSON", "[]"))
 print(json.dumps(d, ensure_ascii=False))
 '
-  rm -f "$tmp.py" "$tmp.block" "$tmp.json" "$tmp.ports" "$tmp.listen" "$tmp.candidate" "$tmp.needs" "$tmp.err" 2>/dev/null
 }
 
 # ---------------- swap / protect / sshd ----------------
 cmd_swap() {
-  need_root
   parse_flags "$@"
   local sub=${POSITIONAL[0]:-status}
   case "$sub" in
     status)
       local total free active=0
-      total=$(awk '$1=="SwapTotal:"{print int($2/1024)}' /proc/meminfo)
-      free=$(awk '$1=="SwapFree:"{print int($2/1024)}' /proc/meminfo)
-      grep -q "$SWAP_FILE" /proc/swaps 2>/dev/null && active=1
+      total=$(awk '$1=="SwapTotal:"{print int($2/1024)}' /proc/meminfo 2>/dev/null)
+      free=$(awk '$1=="SwapFree:"{print int($2/1024)}' /proc/meminfo 2>/dev/null)
+      grep -qF "$SWAP_FILE" /proc/swaps 2>/dev/null && active=1
       printf '{"ok":true,"active":%s,"file":%s,"swap_total_mb":%s,"swap_free_mb":%s}\n' \
         "$(jbool "$active")" "$(jstr "$SWAP_FILE")" "$(jnum "${total:-0}")" "$(jnum "${free:-0}")"
       ;;
     on)
-      local mb=2048
-      if [ -f "$CFG" ]; then cfg_load; mb=${CFG_SWAP_MB:-2048}; fi
+      need_root
+      local mb=${CFG_SWAP_MB:-2048}
       case "$mb" in ''|*[!0-9]*) mb=2048 ;; esac
       if [ "$mb" -le 0 ]; then
         printf '{"ok":true,"skipped":true,"reason":"swap_mb=0"}\n'; exit 0
       fi
-      if grep -q "$SWAP_FILE" /proc/swaps 2>/dev/null; then
+      if grep -qF "$SWAP_FILE" /proc/swaps 2>/dev/null; then
         printf '{"ok":true,"already_active":true}\n'; exit 0
       fi
       if [ ! -f "$SWAP_FILE" ]; then
+        mkdir -p "$(dirname "$SWAP_FILE")" 2>/dev/null || true
         err "haosctl: 正在创建 ${mb}MB swapfile（固定大小，不会增长）"
         dd if=/dev/zero of="$SWAP_FILE" bs=1M count="$mb" 2>/dev/null \
           || die "$E_FAIL" "创建 swapfile 失败"
@@ -1246,8 +1625,9 @@ cmd_swap() {
       printf '{"ok":true,"swapon":true,"file":%s}\n' "$(jstr "$SWAP_FILE")"
       ;;
     off)
+      need_root
       require_confirm "swap-off" "关闭 swap（内存压力下有被杀风险）" || exit "$E_CONFIRM"
-      if ! grep -q "$SWAP_FILE" /proc/swaps 2>/dev/null; then
+      if ! grep -qF "$SWAP_FILE" /proc/swaps 2>/dev/null; then
         printf '{"ok":true,"active":false}\n'; exit 0
       fi
       swapoff "$SWAP_FILE" 2>/dev/null || die "$E_FAIL" "swapoff 失败"
@@ -1257,28 +1637,46 @@ cmd_swap() {
   esac
 }
 
+resolve_protect_targets() {
+  local raw=${CFG_PROTECT:-"termux sshd qemu mdns"} tok mapped seen=" " out=()
+  for tok in $raw; do
+    case "$tok" in
+      termux) mapped="com.termux" ;;
+      qemu)   mapped="qemu-system-aarch64" ;;
+      mdns)   mapped="hk_mdns" ;;
+      *)      mapped="$tok" ;;
+    esac
+    case "$seen" in *" $mapped "*) continue ;; esac
+    seen="$seen$mapped "
+    out+=("$mapped")
+  done
+  printf '%s\n' "${out[@]+"${out[@]}"}"
+}
+
 cmd_protect() {
-  need_root
   parse_flags "$@"
-  local sub=${POSITIONAL[0]:-} targets="com.termux sshd qemu-system-aarch64" p n adj
+  local sub=${POSITIONAL[0]:-} p n adj
+  local targets=()
+  while IFS= read -r n; do
+    [ -n "$n" ] && targets+=("$n")
+  done < <(resolve_protect_targets)
+
   case "$sub" in
     on)
+      need_root
       local done=0
-      for n in $targets; do
+      for n in "${targets[@]+"${targets[@]}"}"; do
         for p in $(pids_by_argv0 "$n"); do
           if echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null; then done=$((done+1)); fi
         done
       done
-      # Termux 的主进程名是包名
-      for p in $(pids_by_argv0 com.termux); do
-        if echo -1000 > "/proc/$p/oom_score_adj" 2>/dev/null; then done=$((done+1)); fi
-      done
       printf '{"ok":true,"protected":%s}\n' "$(jnum "$done")"
       ;;
     off)
+      need_root
       require_confirm "protect-off" "取消 OOM 保护（可能被 LMKD 杀）" || exit "$E_CONFIRM"
       local done=0
-      for n in $targets com.termux; do
+      for n in "${targets[@]+"${targets[@]}"}"; do
         for p in $(pids_by_argv0 "$n"); do
           if echo 0 > "/proc/$p/oom_score_adj" 2>/dev/null; then done=$((done+1)); fi
         done
@@ -1287,7 +1685,7 @@ cmd_protect() {
       ;;
     status)
       local out="" first=1
-      for n in com.termux sshd qemu-system-aarch64; do
+      for n in "${targets[@]+"${targets[@]}"}"; do
         for p in $(pids_by_argv0 "$n"); do
           adj=$(oom_adj "$p"); adj=${adj:-0}
           [ "$first" = 1 ] || out="${out},"
@@ -1301,8 +1699,58 @@ cmd_protect() {
   esac
 }
 
+cmd_phantom() {
+  parse_flags "$@"
+  local sub=${POSITIONAL[0]:-status} sdk maxp sync_dis prop_mon disabled=0 known=1
+  sdk=$(getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n' || echo 0)
+  [[ "$sdk" =~ ^[0-9]+$ ]] || sdk=0
+
+  _phantom_probe() {
+    maxp=$(device_config get activity_manager max_phantom_processes 2>/dev/null | tr -d '\r\n' || true)
+    sync_dis=$(device_config get_sync_disabled_for_tests 2>/dev/null | tr -d '\r\n' || true)
+    prop_mon=$(settings get global settings_enable_monitor_phantom_procs 2>/dev/null | tr -d '\r\n' || true)
+    disabled=0
+    known=1
+    if [ "$sdk" -lt 31 ]; then
+      disabled=1
+    elif [ "$prop_mon" = "false" ] || [ "$prop_mon" = "0" ]; then
+      disabled=1
+    elif [[ "$maxp" =~ ^[0-9]+$ ]] && [ "$maxp" -ge 100000 ]; then
+      disabled=1
+    elif ! is_effective_root && [ "${HAOSCTL_SKIP_ROOT_CHECK:-0}" != 1 ]; then
+      known=0
+    fi
+  }
+
+  case "$sub" in
+    status)
+      _phantom_probe
+      if [ "$sdk" -lt 31 ]; then
+        printf '{"ok":true,"sdk":%s,"affected":false,"disabled":true,"known":true,"max_phantom_processes":%s,"sync_disabled":%s,"monitor_prop":%s}\n' \
+          "$(jnum "$sdk")" "$(jnum "${maxp:-0}")" "$(jstr "${sync_dis:-}")" "$(jstr "${prop_mon:-}")"
+      else
+        printf '{"ok":true,"sdk":%s,"affected":true,"disabled":%s,"known":%s,"max_phantom_processes":%s,"sync_disabled":%s,"monitor_prop":%s}\n' \
+          "$(jnum "$sdk")" "$(jbool "$disabled")" "$(jbool "$known")" "$(jnum "${maxp:-0}")" "$(jstr "${sync_dis:-}")" "$(jstr "${prop_mon:-}")"
+      fi
+      ;;
+    disable)
+      need_root
+      if [ "$sdk" -lt 31 ]; then
+        printf '{"ok":true,"sdk":%s,"skipped":true,"disabled":true,"reason":"android_below_12"}\n' "$(jnum "$sdk")"
+        return 0
+      fi
+      device_config set_sync_disabled_for_tests persistent >/dev/null 2>&1 || true
+      device_config put activity_manager max_phantom_processes 2147483647 >/dev/null 2>&1 || true
+      settings put global settings_enable_monitor_phantom_procs false >/dev/null 2>&1 || true
+      _phantom_probe
+      printf '{"ok":true,"sdk":%s,"disabled":%s,"max_phantom_processes":%s,"sync_disabled":%s,"monitor_prop":%s}\n' \
+        "$(jnum "$sdk")" "$(jbool "$disabled")" "$(jnum "${maxp:-0}")" "$(jstr "${sync_dis:-}")" "$(jstr "${prop_mon:-}")"
+      ;;
+    *) die "$E_ARGS" "用法：phantom status|disable" ;;
+  esac
+}
+
 cmd_sshd() {
-  need_root
   parse_flags "$@"
   local sub=${POSITIONAL[0]:-status} pid
   case "$sub" in
@@ -1319,9 +1767,15 @@ cmd_sshd() {
       if [ -n "$pid" ]; then
         printf '{"ok":true,"already_running":true,"pid":%s}\n' "$(jnum "$pid")"; exit 0
       fi
-      mkdir -p "$PREFIX/tmp" 2>/dev/null
-      setsid nohup "$PREFIX/bin/sshd" -D -p 8022 -o StrictModes=no -o PermitRootLogin=yes \
-        >> "$HOME/sshd_manual.log" 2>&1 < /dev/null &
+      mkdir -p "$PREFIX/tmp" 2>/dev/null || true
+      # Key-only authentication; explicitly disable password / interactive auth
+      setsid nohup "$PREFIX/bin/sshd" -D -p 8022 \
+        -o StrictModes=no \
+        -o PermitRootLogin=prohibit-password \
+        -o PasswordAuthentication=no \
+        -o KbdInteractiveAuthentication=no \
+        -o ChallengeResponseAuthentication=no \
+        >> "$HOME/sshd_manual.log" 2>&1 < /dev/null 200>&- 201>&- &
       sleep 1.2
       pid=$(sshd_pid)
       [ -n "$pid" ] || die "$E_FAIL" "sshd 启动失败"
@@ -1333,7 +1787,7 @@ cmd_sshd() {
       if [ -z "$pid" ]; then
         printf '{"ok":true,"stopped":false,"reason":"not_running"}\n'; exit "$E_NOTRUN"
       fi
-      kill "$pid" 2>/dev/null
+      kill "$pid" 2>/dev/null || true
       printf '{"ok":true,"stopped":true,"pid":%s}\n' "$(jnum "$pid")"
       ;;
     *) die "$E_ARGS" "用法：sshd start|stop|status" ;;
@@ -1342,7 +1796,6 @@ cmd_sshd() {
 
 # ---------------- config ----------------
 cmd_config() {
-  need_root
   parse_flags "$@"
   local sub=${POSITIONAL[0]:-}
   case "$sub" in
@@ -1352,15 +1805,15 @@ cmd_config() {
       ;;
     set)
       [ -f "$CFG_PY" ] || die "$E_NOFILE" "缺少 $CFG_PY"
-      python3 "$CFG_PY" set
+      HAOSCTL_CONFIG="$CFG" python3 "$CFG_PY" set
       ;;
     init)
       [ -f "$CFG_PY" ] || die "$E_NOFILE" "缺少 $CFG_PY"
-      python3 "$CFG_PY" init
+      HAOSCTL_CONFIG="$CFG" python3 "$CFG_PY" init
       ;;
     validate)
       cfg_need
-      python3 "$CFG_PY" validate
+      HAOSCTL_CONFIG="$CFG" python3 "$CFG_PY" validate
       ;;
     *) die "$E_ARGS" "用法：config get|set|init|validate" ;;
   esac
@@ -1402,64 +1855,67 @@ build_qemu_argv() {
   )
 }
 
+# Reset A_TRY=0 via mtools path access (never raw disk byte-searching)
 reset_a_try() {
   local img="$1" w="$2"
   command -v mcopy >/dev/null 2>&1 || { err "haosctl: mtools 不可用，跳过 A_TRY 重置"; return 1; }
-  mcopy -o -i "$img@@1048576" ::/EFI/BOOT/grubenv "$w/grubenv_cur.bin" 2>/dev/null \
+  local cur_bin="$RUN_TMP/grubenv_cur.bin" new_bin="$RUN_TMP/grubenv_new.bin"
+  mcopy -o -i "$img@@1048576" ::/EFI/BOOT/grubenv "$cur_bin" 2>/dev/null \
     || { err "haosctl: 读取 grubenv 失败，跳过 A_TRY 重置"; return 1; }
-  python3 - "$img" "$w" <<'PY'
-import os, re, sys
-img, w = sys.argv[1], sys.argv[2]
-blk = open(os.path.join(w, 'grubenv_cur.bin'), 'rb').read()
+  local rc=0
+  python3 - "$cur_bin" "$new_bin" <<'PY' || rc=$?
+import re, sys
+src, dst = sys.argv[1], sys.argv[2]
+blk = open(src, 'rb').read()
 m = re.search(rb'A_TRY=(\d)', blk)
 if not m:
-    print('  grubenv 里没有 A_TRY，跳过'); sys.exit(0)
-cur = m.group(1).decode()
-if cur == '0':
-    print('  A_TRY 已是 0'); sys.exit(0)
+    sys.exit(2)  # no A_TRY field
+if m.group(1) == b'0':
+    sys.exit(3)  # already 0
 new = blk[:m.start(1)] + b'0' + blk[m.end(1):]
-LIMIT = 34 * 1024 * 1024
-found = []
-f = open(img, 'r+b')
-pos, overlap = 0, b''
-while pos < LIMIT:
-    f.seek(pos)
-    data = overlap + f.read(8 * 1024 * 1024)
-    i = data.find(blk)
-    while i != -1:
-        found.append(pos - len(overlap) + i)
-        i = data.find(blk, i + 1)
-    overlap = data[-1024:]
-    pos += 8 * 1024 * 1024
-if len(found) != 1:
-    print('  !! 整块匹配不唯一 %r，放弃写入' % found); sys.exit(1)
-f.seek(found[0]); f.write(new); f.flush(); os.fsync(f.fileno()); f.close()
-print('  A_TRY %s -> 0 @%d' % (cur, found[0]))
+if len(new) != len(blk):
+    sys.exit(1)
+with open(dst, 'wb') as f:
+    f.write(new)
 PY
+  if [ "$rc" -eq 2 ] || [ "$rc" -eq 3 ]; then
+    return 0
+  fi
+  if [ "$rc" -ne 0 ]; then
+    err "haosctl: 处理 grubenv 失败"
+    return 1
+  fi
+  mcopy -o -i "$img@@1048576" "$new_bin" ::/EFI/BOOT/grubenv 2>/dev/null \
+    || { err "haosctl: 通过 mtools 写回 grubenv 失败"; return 1; }
+  sync
+  return 0
 }
 
-cmd_start() {
-  need_root
-  parse_flags "$@"
+start_qemu_impl() {
   cfg_need; cfg_load
 
-  local qpid
+  local qcount qpid
+  qcount=$(qemu_pids | wc -l | tr -d ' ')
+  if [ "$qcount" -gt 1 ]; then
+    die "$E_FAIL" "检测到多个 QEMU 进程（$qcount 个），拒绝启动"
+  fi
   qpid=$(qemu_pid)
   if [ -n "$qpid" ] && [ "$DRYRUN" = 0 ]; then
     printf '{"ok":true,"already_running":true,"pid":%s}\n' "$(jnum "$qpid")"
-    exit 0
+    return 0
   fi
 
   # ---- 预检 ----
   [ -f "$CFG_IMAGE" ] || die "$E_NOFILE" "镜像不存在：$CFG_IMAGE"
+  [ -f "$H/efi_code.img" ] || die "$E_NOFILE" "缺少固件：$H/efi_code.img"
+  [ -f "$H/efi_vars.img" ] || die "$E_NOFILE" "缺少固件变量：$H/efi_vars.img"
+
   local free
   free=$(df -Pk /data 2>/dev/null | tail -1 | awk '{print int($4/1024)}')
+  [ -n "${free:-}" ] || free=$(df -Pk "$H" 2>/dev/null | tail -1 | awk '{print int($4/1024)}')
   free=${free:-0}
-  if [ "$free" -lt "${CFG_DISK_MIN_FREE_MB:-1536}" ]; then
-    die "$E_DISK" "磁盘剩余 ${free}MB < ${CFG_DISK_MIN_FREE_MB:-1536}MB，拒绝启动"
-  fi
-  if [ "$(qemu_pids | wc -l | tr -d ' ')" -gt 1 ]; then
-    die "$E_FAIL" "检测到多个 QEMU 进程，拒绝启动"
+  if [ "$free" -lt "${DISK_MIN_FREE_MB:-1536}" ]; then
+    die "$E_DISK" "磁盘剩余 ${free}MB < ${DISK_MIN_FREE_MB:-1536}MB，拒绝启动"
   fi
 
   build_qemu_argv
@@ -1475,12 +1931,19 @@ cmd_start() {
       "不会启动任何进程（dry-run）" \
       "A_TRY 重置：$( [ "${CFG_RESET_A_TRY_ON_START:-1}" = 1 ] && echo 开启 || echo 关闭 )" \
       "cmdline.txt 不会被改动")"
-    exit 0
+    return 0
   fi
 
-  # ---- 端口占用检查（QEMU 未运行，所以任何监听都是冲突）----
-  local linet l_tcp l_udp proto host guest
-  l_tcp=$(listen_set tcp); l_udp=$(listen_set udp)
+  # ---- 端口占用检查 ----
+  local linet l_tcp l_udp proto host guest tcp_chk=() udp_chk=()
+  for linet in ${CFG_PORTS[@]+"${CFG_PORTS[@]}"}; do
+    set -- $linet
+    proto=$1; host=$2; guest=$3
+    [ -n "$proto" ] || continue
+    if [ "$proto" = udp ]; then udp_chk+=("$host"); else tcp_chk+=("$host"); fi
+  done
+  l_tcp=$(listen_set tcp "${tcp_chk[@]+"${tcp_chk[@]}"}")
+  l_udp=$(listen_set udp "${udp_chk[@]+"${udp_chk[@]}"}")
   for linet in ${CFG_PORTS[@]+"${CFG_PORTS[@]}"}; do
     set -- $linet
     proto=$1; host=$2; guest=$3
@@ -1492,11 +1955,16 @@ cmd_start() {
     fi
   done
 
-  # ---- swap ----
-  if [ "${CFG_SWAP_MB:-0}" -gt 0 ] 2>/dev/null; then
-    if ! grep -q "$CFG_SWAP_FILE" /proc/swaps 2>/dev/null; then
-      if [ -f "$CFG_SWAP_FILE" ]; then
-        swapon "$CFG_SWAP_FILE" 2>/dev/null || err "haosctl: swapon 失败（继续）"
+  # ---- 唤醒锁（非 Root 模式尤为关键） ----
+  if [ "${CFG_KEEP_AWAKE:-1}" = 1 ] && command -v termux-wake-lock >/dev/null 2>&1; then
+    termux-wake-lock 2>/dev/null 200>&- 201>&- || true
+  fi
+
+  # ---- swap（仅 Root 可用） ----
+  if is_effective_root && [ "${CFG_SWAP_MB:-0}" -gt 0 ] 2>/dev/null; then
+    if ! grep -qF "$SWAP_FILE" /proc/swaps 2>/dev/null; then
+      if [ -f "$SWAP_FILE" ]; then
+        swapon "$SWAP_FILE" 2>/dev/null || err "haosctl: swapon 失败（继续）"
       else
         err "haosctl: swapfile 不存在，先跑 haosctl swap on"
       fi
@@ -1509,13 +1977,14 @@ cmd_start() {
   rm -f "$W/ser.in" "$W/ser.out"
   mkfifo "$W/ser.in" "$W/ser.out" || die "$E_FAIL" "无法创建串口管道"
 
-  # ---- A_TRY 防御性重置（此时 QEMU 未运行，镜像未被占用）----
+  # ---- A_TRY 防御性重置 ----
   if [ "${CFG_RESET_A_TRY_ON_START:-1}" = 1 ]; then
     reset_a_try "$CFG_IMAGE" "$W" || err "haosctl: A_TRY 重置未完成（继续启动）"
   fi
 
-  # ---- 生成启动脚本（argv 用 printf %q 转义）----
-  local launcher="$W/_qemu_haos.sh" a
+  # ---- 生成启动脚本（原子写入 + printf %q 转义）----
+  local launcher="$W/_qemu_haos.sh" launcher_tmp a
+  launcher_tmp=$(mktemp "$W/._qemu_haos.XXXXXX") || die "$E_FAIL" "无法创建启动脚本"
   {
     printf '#!/data/data/com.termux/files/usr/bin/bash\nset -u\n'
     printf 'cd %q || exit 1\n' "$H"
@@ -1530,18 +1999,23 @@ cmd_start() {
     printf 'wait $QPID\n'
     printf 'echo "[qemu] exited rc=$? $(date "+%%F %%T")" >> %q\n' "$CFG_SERIAL_LOG"
     printf 'kill $PUMP 2>/dev/null\n'
-  } > "$launcher"
-  chmod 755 "$launcher"
+  } > "$launcher_tmp"
+  chmod 755 "$launcher_tmp"
+  mv -f "$launcher_tmp" "$launcher"
 
   command -v tmux >/dev/null 2>&1 || die "$E_FAIL" "需要 tmux"
-  tmux kill-session -t haos 2>/dev/null
-  tmux kill-session -t mon  2>/dev/null
-  tmux new-session -d -s haos "bash $launcher"
+  tmux kill-session -t haos 2>/dev/null 200>&- 201>&- || true
+  tmux kill-session -t mon  2>/dev/null 200>&- 201>&- || true
+  tmux new-session -d -s haos "bash $(printf '%q' "$launcher")" 200>&- 201>&-
 
-  # 30s 采样的看护会话（可选）
-  cat > "$W/_mon_loop.sh" <<'MONEOF'
-#!/data/data/com.termux/files/usr/bin/bash
-cd "$HOME/haos" || exit 1
+  # 30s 采样的看护会话（使用配置路径 + 2MB 日志上限轮转）
+  local mon_script="$W/_mon_loop.sh" mon_tmp
+  mon_tmp=$(mktemp "$W/._mon_loop.XXXXXX") || die "$E_FAIL" "无法创建监控脚本"
+  {
+    printf '#!/data/data/com.termux/files/usr/bin/bash\n'
+    printf 'cd %q || exit 1\n' "$H"
+    printf 'SLOG=%q\nIMG=%q\nMLOG=%q\n' "$CFG_SERIAL_LOG" "$CFG_IMAGE" "$H/monitor.log"
+    cat <<'MONEOF'
 while true; do
   P=""
   for p in /proc/[0-9]*; do
@@ -1550,18 +2024,25 @@ while true; do
     a=${a##*/}
     [ "$a" = "qemu-system-aarch64" ] && { P=${p#/proc/}; break; }
   done
-  S=$(stat -c %s serial_fresh.log 2>/dev/null || echo 0)
-  IMG=$(du -m haos_fresh.img 2>/dev/null | cut -f1)
+  S=$(stat -c %s "$SLOG" 2>/dev/null || echo 0)
+  IMGSZ=$(du -m "$IMG" 2>/dev/null | cut -f1)
   M=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
+  MSZ=$(stat -c %s "$MLOG" 2>/dev/null || echo 0)
+  if [ "${MSZ:-0}" -gt 2097152 ]; then
+    tail -n 500 "$MLOG" > "$MLOG.tmp" 2>/dev/null && mv -f "$MLOG.tmp" "$MLOG" 2>/dev/null
+  fi
   if [ -n "$P" ]; then
-    echo "$(date +%H:%M:%S) pid=$P log=$S imgMB=$IMG memAvailMB=$M" >> monitor_fresh.log
+    echo "$(date '+%F %T') pid=$P log=$S imgMB=${IMGSZ:-0} memAvailMB=${M:-0}" >> "$MLOG"
   else
-    echo "$(date +%H:%M:%S) QEMU_EXITED log=$S imgMB=$IMG memAvailMB=$M" >> monitor_fresh.log
+    echo "$(date '+%F %T') QEMU_EXITED log=$S imgMB=${IMGSZ:-0} memAvailMB=${M:-0}" >> "$MLOG"
   fi
   sleep 30
 done
 MONEOF
-  tmux new-session -d -s mon "bash $W/_mon_loop.sh"
+  } > "$mon_tmp"
+  chmod 755 "$mon_tmp"
+  mv -f "$mon_tmp" "$mon_script"
+  tmux new-session -d -s mon "bash $(printf '%q' "$mon_script")" 200>&- 201>&-
 
   sleep 3
   local npid
@@ -1570,7 +2051,7 @@ MONEOF
     err "haosctl: QEMU 未在 3s 内出现，请看 $CFG_SERIAL_LOG"
     exit "$E_FAIL"
   fi
-  echo -1000 > "/proc/$npid/oom_score_adj" 2>/dev/null
+  echo -1000 > "/proc/$npid/oom_score_adj" 2>/dev/null || true
 
   local mpid=0
   if [ "$NOMDNS" = 0 ] && [ "${CFG_MDNS_ENABLED:-1}" = 1 ]; then
@@ -1588,23 +2069,24 @@ MONEOF
     fi
   fi
 
+  if is_effective_root; then
+    cmd_protect on >/dev/null 2>&1 || true
+  fi
+
   printf '{"ok":true,"pid":%s,"mdns_pid":%s,"hostfwd":%s,"sessions":["haos","mon"]}\n' \
     "$(jnum "$npid")" "$(jnum "$mpid")" "$(jstr "$(build_hostfwd)")"
 }
 
-cmd_stop() {
-  need_root
-  parse_flags "$@"
-  require_confirm "stop-qemu" "停止 QEMU（HA 会下线）" || exit "$E_CONFIRM"
-
-  local qpid i
+stop_qemu_impl() {
+  local qpid i how="powerdown"
   qpid=$(qemu_pid)
   if [ -z "$qpid" ]; then
-    printf '{"ok":true,"stopped":false,"reason":"not_running"}\n'
-    exit "$E_NOTRUN"
+    STOP_WAS_RUNNING=0
+    return 0
   fi
+  STOP_WAS_RUNNING=1
+  STOP_PID="$qpid"
 
-  local how="powerdown"
   if [ "$FORCE" = 0 ]; then
     mon_send "system_powerdown" || true
     for i in $(seq 1 60); do
@@ -1622,50 +2104,69 @@ cmd_stop() {
   fi
   if kill -0 "$qpid" 2>/dev/null; then
     how="kill"
-    kill "$qpid" 2>/dev/null
+    kill "$qpid" 2>/dev/null || true
     sleep 2
-    kill -0 "$qpid" 2>/dev/null && kill -9 "$qpid" 2>/dev/null
+    kill -0 "$qpid" 2>/dev/null && kill -9 "$qpid" 2>/dev/null || true
+    sleep 0.5
+  fi
+  if kill -0 "$qpid" 2>/dev/null; then
+    die "$E_FAIL" "无法终止 QEMU 进程 ($qpid)"
   fi
 
-  tmux kill-session -t haos 2>/dev/null
-  tmux kill-session -t mon  2>/dev/null
+  tmux kill-session -t haos 2>/dev/null || true
+  tmux kill-session -t mon  2>/dev/null || true
+  STOP_METHOD="$how"
+}
 
+cmd_start() {
+  parse_flags "$@"
+  acquire_lock lifecycle 30
+  start_qemu_impl
+}
+
+cmd_stop() {
+  parse_flags "$@"
+  require_confirm "stop-qemu" "停止 QEMU（HA 会下线）" || exit "$E_CONFIRM"
+  acquire_lock lifecycle 30
+
+  STOP_WAS_RUNNING=0; STOP_PID=0; STOP_METHOD="powerdown"
+  stop_qemu_impl
+  if [ "$STOP_WAS_RUNNING" = 0 ]; then
+    printf '{"ok":true,"stopped":false,"reason":"not_running"}\n'
+    exit "$E_NOTRUN"
+  fi
   local mpid
   mpid=$(mdns_pid)
   printf '{"ok":true,"stopped":true,"pid":%s,"method":%s,"mdns_left_running":%s}\n' \
-    "$(jnum "$qpid")" "$(jstr "$how")" "$(jbool "$( [ -n "$mpid" ] && echo 1 || echo 0 )")"
+    "$(jnum "$STOP_PID")" "$(jstr "$STOP_METHOD")" "$(jbool "$( [ -n "$mpid" ] && echo 1 || echo 0 )")"
 }
 
+# restart: 完整停止旧 QEMU 进程并按最新 app.config.json 重新启动（使内存/vCPU/端口等配置生效）
 cmd_restart() {
-  need_root
   parse_flags "$@"
-  require_confirm "stop-qemu" "重启 QEMU（HA 会短暂下线）" || exit "$E_CONFIRM"
+  require_confirm "stop-qemu" "重启 QEMU（按最新配置重建进程，HA 会下线）" || exit "$E_CONFIRM"
+  acquire_lock lifecycle 30
 
-  local qpid
-  qpid=$(qemu_pid)
-  if [ -z "$qpid" ]; then
-    cmd_start
-    exit $?
-  fi
-  # TCG 下有序重启不可靠，直接 system_reset
-  mon_send "system_reset" || die "$E_MON" "monitor 不可达，无法复位"
-  printf '{"ok":true,"reset":true,"pid":%s}\n' "$(jnum "$qpid")"
+  STOP_WAS_RUNNING=0; STOP_PID=0; STOP_METHOD="powerdown"
+  stop_qemu_impl
+  start_qemu_impl
 }
 
+# reset: 不重建 QEMU 进程，仅通过 monitor system_reset 热复位 guest
 cmd_reset() {
-  need_root
   parse_flags "$@"
   require_confirm "stop-qemu" "强制复位 QEMU（system_reset）" || exit "$E_CONFIRM"
+  acquire_lock lifecycle 30
   local qpid
   qpid=$(qemu_pid)
   [ -n "$qpid" ] || die "$E_NOTRUN" "QEMU 未运行"
+  mon_ok || die "$E_MON" "monitor 不可达（127.0.0.1:$MON_PORT），无法复位"
   mon_send "system_reset" || die "$E_MON" "monitor 不可达，无法复位"
   printf '{"ok":true,"reset":true,"pid":%s}\n' "$(jnum "$qpid")"
 }
 
 # ---------------- disk ----------------
 cmd_disk() {
-  need_root
   local sub=${1:-info}
   local img fmt vmb amb hfree qrun=0 discard=0 qpid
   case "$sub" in info|trim) ;; *) die "$E_ARGS" "用法：haosctl disk info|trim" ;; esac
@@ -1677,7 +2178,9 @@ cmd_disk() {
   fmt=${fmt:-unknown}
   vmb=$(( $(stat -c %s "$img" 2>/dev/null || echo 0) / 1048576 ))
   amb=$(du -m "$img" 2>/dev/null | cut -f1); amb=${amb:-0}
-  hfree=$(df -Pk /data 2>/dev/null | tail -1 | awk '{print int($4/1024)}'); hfree=${hfree:-0}
+  hfree=$(df -Pk /data 2>/dev/null | tail -1 | awk '{print int($4/1024)}')
+  [ -n "${hfree:-}" ] || hfree=$(df -Pk "$H" 2>/dev/null | tail -1 | awk '{print int($4/1024)}')
+  hfree=${hfree:-0}
   qpid=$(qemu_pid)
   [ -n "$qpid" ] && qrun=1
   if [ -n "$qpid" ] && tr '\0' ' ' < "/proc/$qpid/cmdline" 2>/dev/null | grep -q 'discard=unmap'; then
@@ -1693,9 +2196,10 @@ cmd_disk() {
 
   [ "$qrun" = 1 ] || die "$E_NOTRUN" "QEMU 未运行；回收需要 guest 在线"
   guest_pipe_ok || die "$E_NOFILE" "串口管道不存在：需由 haosctl 启动的 QEMU（work/ser.in）"
+  acquire_lock serial 60
   guest_ensure_shell || die "$E_FAIL" "无法进入 guest 串口 shell（可能被其它会话占用）"
 
-  local bf="$H/work/disktrim.$$" guestout amb2 reclaimed
+  local bf="$RUN_TMP/disktrim.block" guestout amb2 reclaimed
   cat > "$bf" <<'EOF'
 echo __DSTART__
 command -v fstrim || echo NO_FSTRIM
@@ -1704,8 +2208,7 @@ fstrim -av 2>&1
 sync
 echo __DEND__
 EOF
-  guestout=$(guest_run_block "$bf" 90) || { rm -f "$bf"; die "$E_FAIL" "guest fstrim 超时/失败"; }
-  rm -f "$bf"
+  guestout=$(guest_run_block "$bf" 90) || die "$E_FAIL" "guest fstrim 超时/失败"
   sleep 2
   amb2=$(du -m "$img" 2>/dev/null | cut -f1); amb2=${amb2:-0}
   reclaimed=$(( amb - amb2 ))
@@ -1717,15 +2220,7 @@ EOF
 }
 
 # ---------------- diag ----------------
-# 网络与解析诊断：不是某个插件专用。
-#   快速模式（默认）：只读宿主串口日志，按 DNS/PTR/NXDOMAIN/超时/自定义集成分类，
-#                     并从宿主探测手机当前 DNS 上游是否可达。
-#   深入模式（--deep）：额外通过 guest 串口读取 Supervisor DNS 实际配置
-#                     （ha dns info / dns.json / coredns.json / 容器状态），
-#                     并在 homeassistant 容器内测试内部主机名解析。
-#   输出行：SUMMARY| FINDING|tone|title|detail|hint  SECTION| DETAIL|
 cmd_diag() {
-  need_root
   local sub=network deep=0
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1761,10 +2256,11 @@ EOF
     } | grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' | sort -u | paste -sd, - )
   probe=${probe:-}
 
-  local gtmp="$TMPDIR/diag_guest.$$"
+  local gtmp="$RUN_TMP/diag_guest"
   : > "$gtmp"
   if [ "$deep" = 1 ] && guest_pipe_ok; then
-    local bf="$TMPDIR/diag_block.$$"
+    acquire_lock serial 60
+    local bf="$RUN_TMP/diag.block"
     cat > "$bf" <<'EOF'
 echo __D1__
 timeout 20 ha dns info </dev/null 2>&1 | head -80
@@ -1789,10 +2285,9 @@ EOF
         if [ -n "$probe" ]; then probe="$probe,$gu"; else probe="$gu"; fi
       fi
     fi
-    rm -f "$bf"
   fi
 
-  python3 - "$SERIAL_LOG" "1048576" "${QPID:-}" "${UI_HTTP:-000}" "${MRUN:-0}" "${MSVC:-0}" \
+  python3 - "$SERIAL_LOG" "1048576" "${QPID:-}" "${UI_HTTP:-0}" "${MRUN:-0}" "${MSVC:-0}" \
     "$port_ok" "$port_total" "$lan" "$probe" "$deep" "$deep_ok" "$gtmp" <<'PY'
 import os, random, re, socket, struct, sys, time
 
@@ -1804,7 +2299,7 @@ except Exception:
 serial_path = sys.argv[1]
 window = int(sys.argv[2])
 qemu = sys.argv[3].strip()
-ui = sys.argv[4].strip() or '000'
+ui = sys.argv[4].strip() or '0'
 mdns_run = sys.argv[5].strip() == '1'
 mdns_svc = int(sys.argv[6].strip() or '0')
 port_ok = int(sys.argv[7].strip() or '0')
@@ -1824,7 +2319,6 @@ def clean(s, limit=240):
     return s[:limit]
 
 def detail(s, limit=400):
-    # DETAIL lines keep pipes: the app only strips the "DETAIL|" prefix.
     s = (s or '').replace('\x00', '').replace('\r', '')
     return s.strip()[:limit]
 
@@ -1889,12 +2383,9 @@ servfail = timeout = nxdomain = ptr = internal_n = 0
 top_all, top_internal, top_ptr = {}, {}, {}
 top_servfail, top_timeout, top_nxdomain = {}, {}, {}
 comp_hits = {}
-haier_hits = 0
 
 for line in lines:
     low = line.lower()
-    if 'haier' in low and re.search(r'error|timeout|timed out|failed|unreachable|dns', low):
-        haier_hits += 1
     m = re.search(r'custom_components[/.]([A-Za-z0-9_]+)', line)
     if m and re.search(r'ERROR|Traceback|timed out|timeout|failed|unreachable|ConnectionError|Connection refused', line, re.I):
         bump(comp_hits, m.group(1).lower())
@@ -1992,12 +2483,12 @@ def add(tone, title, detail='', hint=''):
     findings.append((tone, title, detail, hint))
 
 if serial_size == 0:
-    add('warn', '没有串口日志', '无法分析 DNS/解析错误。', '确认 QEMU 由 haosctl 启动，且 serial_fresh.log 可读。')
+    add('warn', '没有串口日志', '无法分析 DNS/解析错误。', '确认 QEMU 由 haosctl 启动，且串口日志可读。')
 
 if not qemu:
     add('bad', 'QEMU 未运行', 'guest 内的 DNS、Supervisor 与集成都不会工作。', '先在概览页启动 HAOS。')
 else:
-    if ui == '000' or (ui.isdigit() and int(ui) >= 400):
+    if ui == '0' or (ui.isdigit() and int(ui) >= 400):
         add('bad', 'HA 网页无响应', 'HTTP %s' % ui, '检查 HA 是否仍在启动；可查看串口日志。')
     if port_total and port_ok < port_total:
         add('warn', '端口未全部监听', '%d/%d 可达' % (port_ok, port_total), '检查 QEMU hostfwd 与 guest 服务。')
@@ -2040,7 +2531,7 @@ if nxdomain:
         '多为拼写错误、已下线域名或广告域名，通常不需要处理。')
 if comp_hits:
     add('warn', '自定义集成报错', toplist(comp_hits, 8),
-        '查看 HA 日志中对应的 custom_components/<组件>；与 DNS 可能相关，但不限于 Haier 或某个插件。')
+        '查看 HA 日志中对应的 custom_components/<组件> 报错信息。')
 if deep and deep_ok and dot_hits:
     add('warn', 'CoreDNS DoT 上游超时',
         '%d 条 dial tcp ...:853 i/o timeout；%s' % (dot_hits, '、'.join(dot_servers)),
@@ -2048,7 +2539,7 @@ if deep and deep_ok and dot_hits:
 if ptr:
     ptr_hint = '容器网段 10.x/172.x 的反查失败很常见，通常不影响访问；持续增长时再查 CoreDNS。'
     if deep and deep_ok and dot_hits:
-        ptr_hint = '深入诊断显示这些 PTR 查询被转发到 %s 并超时；这是 PTR 失败的主要来源，见上方 DoT 上游告警。' % '、'.join(dot_servers)
+        ptr_hint = '深入诊断显示这些 PTR 查询被转发到 %s 并超时；见上方 DoT 上游告警。' % '、'.join(dot_servers)
     add('info', '反向解析（PTR）失败', count_text(ptr, top_ptr), ptr_hint)
 
 if deep:
@@ -2100,8 +2591,6 @@ if top_internal:
     print('DETAIL|内部名称 Top：' + toplist(top_internal, 8))
 if comp_hits:
     print('DETAIL|自定义集成：' + toplist(comp_hits, 10))
-if haier_hits:
-    print('DETAIL|Haier 相关命中：%d（仅作为自定义集成之一）' % haier_hits)
 if up:
     print('DETAIL|上游探测（example.com）：')
     for s, st, ms, rcode in up:
@@ -2130,27 +2619,133 @@ if deep:
                 print('DETAIL|…（输出过长，已截断）')
                 break
 PY
-  local rc=$?
-  rm -f "$gtmp"
-  return $rc
+}
+
+# ---------------- install (v3.1 one-click engine) ----------------
+install_preflight_bash_fallback() {
+  # Pure-Bash preflight for brand-new Termux environments before python3 is installed
+  local arch sdk mode mem_mb disk_mb img_exists=0 ready=1
+  local min_hard=${HAOSCTL_INSTALL_MIN_DISK_MB:-10240}
+  local min_rec=${HAOSCTL_INSTALL_REC_DISK_MB:-16384}
+  arch=${HAOSCTL_FAKE_ARCH:-$(uname -m 2>/dev/null || echo unknown)}
+  sdk=${HAOSCTL_FAKE_SDK:-$(getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n' || echo 0)}
+  [[ "$sdk" =~ ^[0-9]+$ ]] || sdk=0
+  mode=$(runtime_mode)
+  mem_mb=${HAOSCTL_FAKE_MEM_TOTAL_MB:-$(awk '$1=="MemTotal:"{print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)}
+  disk_mb=${HAOSCTL_FAKE_DISK_FREE_MB:-$(df -Pk /data 2>/dev/null | tail -1 | awk '{print int($4/1024)}')}
+  [ -n "${disk_mb:-}" ] || disk_mb=$(df -Pk "$H" 2>/dev/null | tail -1 | awk '{print int($4/1024)}')
+  mem_mb=${mem_mb:-0}; disk_mb=${disk_mb:-0}
+  [ -f "$IMG" ] && img_exists=1
+
+  local arch_st=pass disk_st=pass mem_st=pass termux_st=pass
+  if [ "$arch" != "aarch64" ] && [ "$arch" != "arm64" ]; then arch_st=fail; ready=0; fi
+  if [ ! -d "$PREFIX" ]; then termux_st=fail; ready=0; fi
+  if [ "$disk_mb" -lt "$min_hard" ] 2>/dev/null; then disk_st=fail; ready=0
+  elif [ "$disk_mb" -lt "$min_rec" ] 2>/dev/null; then disk_st=warn; fi
+  if [ "$mode" != "root" ] && [ "$mem_mb" -lt 3500 ] 2>/dev/null; then mem_st=fail; ready=0
+  elif [ "$mode" != "root" ] && [ "$mem_mb" -lt 5600 ] 2>/dev/null; then mem_st=warn; fi
+
+  printf '{"ok":true,"ready":%s,"existing_install":%s,"mode":%s,"checks":[' \
+    "$(jbool "$ready")" "$(jbool "$img_exists")" "$(jstr "$mode")"
+  printf '{"id":"arch","title":"CPU 架构","status":%s,"detail":%s,"fix_hint":""},' "$(jstr "$arch_st")" "$(jstr "$arch")"
+  printf '{"id":"termux","title":"Termux 环境","status":%s,"detail":%s,"fix_hint":"需 F-Droid 或 GitHub 版 Termux"},' "$(jstr "$termux_st")" "$(jstr "$PREFIX")"
+  printf '{"id":"memory","title":"物理内存","status":%s,"detail":%s,"fix_hint":""},' "$(jstr "$mem_st")" "$(jstr "${mem_mb} MB")"
+  printf '{"id":"disk","title":"存储剩余空间","status":%s,"detail":%s,"fix_hint":""}' "$(jstr "$disk_st")" "$(jstr "${disk_mb} MB")"
+  printf ']}\n'
+}
+
+cmd_install() {
+  local sub=${1:-}
+  case "$sub" in
+    preflight|start|status|logs|cancel) ;;
+    *) die "$E_ARGS" "用法：haosctl install preflight [--json] | start [...] | status [--json] | logs <offset> <lines> | cancel" ;;
+  esac
+  if command -v python3 >/dev/null 2>&1 && [ -f "$INSTALL_PY" ]; then
+    HAOSCTL_HOME="$HOME" HAOSCTL_PREFIX="$PREFIX" HAOSCTL_DIR="$H" \
+      HAOSCTL_CONFIG="$CFG" HAOSCTL_CFG_PY="$CFG_PY" HAOSCTL_MODE="$(runtime_mode)" \
+      python3 "$INSTALL_PY" "$@"
+    return $?
+  fi
+  if [ "$sub" = "preflight" ]; then
+    install_preflight_bash_fallback
+    return 0
+  fi
+  if [ "$sub" = "start" ]; then
+    # Bootstrap python3 first on brand-new Termux, then hand off to haosctl_install.py
+    if command -v apt-get >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get update -y >/dev/null 2>&1 || true
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold python >/dev/null 2>&1 || true
+    fi
+    if command -v python3 >/dev/null 2>&1 && [ -f "$INSTALL_PY" ]; then
+      HAOSCTL_HOME="$HOME" HAOSCTL_PREFIX="$PREFIX" HAOSCTL_DIR="$H" \
+        HAOSCTL_CONFIG="$CFG" HAOSCTL_CFG_PY="$CFG_PY" HAOSCTL_MODE="$(runtime_mode)" \
+        python3 "$INSTALL_PY" "$@"
+      return $?
+    fi
+  fi
+  die "$E_NOFILE" "需要 python3 和 $INSTALL_PY 才能执行 install $sub"
+}
+
+# ---------------- capabilities (v3.1) ----------------
+cmd_capabilities() {
+  local mode arch sdk mem_total disk_free
+  local cap_swap=0 cap_oom=0 cap_phantom=0 cap_mdns=1 cap_autostart=1
+  mode=$(runtime_mode)
+  arch=$(uname -m 2>/dev/null || echo unknown)
+  sdk=$(getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n' || echo 0)
+  [[ "$sdk" =~ ^[0-9]+$ ]] || sdk=0
+  mem_total=$(awk '$1=="MemTotal:"{print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
+  disk_free=$(df -Pk /data 2>/dev/null | tail -1 | awk '{print int($4/1024)}')
+  [ -n "${disk_free:-}" ] || disk_free=$(df -Pk "$H" 2>/dev/null | tail -1 | awk '{print int($4/1024)}')
+  mem_total=${mem_total:-0}; disk_free=${disk_free:-0}
+
+  if [ "$mode" = "root" ]; then
+    cap_swap=1
+    cap_oom=1
+    cap_phantom=1
+    cap_mdns=1
+    cap_autostart=1
+  else
+    cap_swap=0
+    cap_oom=0
+    cap_phantom=0
+    cap_mdns=1
+    cap_autostart=1
+  fi
+
+  if [ "${1:-}" = "--json" ] || [ $# -eq 0 ]; then
+    printf '{"ok":true,"haosctl_version":%s,"mode":%s,"capabilities":{"swap":%s,"oom_protect":%s,"phantom_disable":%s,"mdns":%s,"autostart":%s},"device":{"arch":%s,"sdk":%s,"mem_total_mb":%s,"disk_free_mb":%s}}\n' \
+      "$(jstr "$HAOSCTL_VERSION")" "$(jstr "$mode")" \
+      "$(jbool "$cap_swap")" "$(jbool "$cap_oom")" "$(jbool "$cap_phantom")" \
+      "$(jbool "$cap_mdns")" "$(jbool "$cap_autostart")" \
+      "$(jstr "$arch")" "$(jnum "$sdk")" "$(jnum "$mem_total")" "$(jnum "$disk_free")"
+  else
+    printf 'mode=%s version=%s arch=%s sdk=%s mem=%sMB diskFree=%sMB swap=%s oom=%s phantom=%s mdns=%s autostart=%s\n' \
+      "$mode" "$HAOSCTL_VERSION" "$arch" "$sdk" "$mem_total" "$disk_free" \
+      "$cap_swap" "$cap_oom" "$cap_phantom" "$cap_mdns" "$cap_autostart"
+  fi
 }
 
 # ---------------- doctor ----------------
 cmd_doctor() {
-  need_root
-  local t ok=0 bad=0
+  local t ok=0 bad=0 mode
+  mode=$(runtime_mode)
   chk() {
     if [ "$2" = 1 ]; then printf '[ OK ] %s\n' "$1"; ok=$((ok+1))
     else printf '[FAIL] %s\n' "$1"; bad=$((bad+1)); fi
   }
-  printf '== haosctl %s ==\n' "$HAOSCTL_VERSION"
+  printf '== haosctl %s (%s) ==\n' "$HAOSCTL_VERSION" "$mode"
   printf 'uid=%s home=%s prefix=%s\n' "$(id -u)" "$HOME" "$PREFIX"
-  for t in qemu-system-aarch64 qemu-img tmux curl netstat mtype mcopy python3 clang; do
+  for t in qemu-system-aarch64 qemu-img tmux curl mtype mcopy python3 clang; do
     if command -v "$t" >/dev/null 2>&1; then chk "tool: $t" 1; else chk "tool: $t" 0; fi
   done
+  if [ "$mode" = "root" ]; then
+    if command -v netstat >/dev/null 2>&1; then chk "tool: netstat" 1; else chk "tool: netstat" 0; fi
+  fi
   [ -f "$IMG" ] && chk "image: $IMG" 1 || chk "image: $IMG" 0
-  [ -f "$H/haos.qcow2" ] && chk "origin image (do not delete): haos.qcow2" 1 || chk "origin image: haos.qcow2" 0
-  [ -f "$SERIAL_LOG" ] && chk "serial log" 1 || chk "serial log" 0
+  [ -f "$H/efi_code.img" ] && chk "firmware: efi_code.img" 1 || chk "firmware: efi_code.img" 0
+  [ -f "$H/efi_vars.img" ] && chk "firmware: efi_vars.img" 1 || chk "firmware: efi_vars.img" 0
+  [ -f "$SERIAL_LOG" ] && chk "serial log: $SERIAL_LOG" 1 || chk "serial log: $SERIAL_LOG" 0
   [ -x "$MDNS_BIN" ] && chk "hk_mdns binary" 1 || chk "hk_mdns binary" 0
   if [ -f "$MDNS_SVC" ]; then
     if "$MDNS_BIN" -C -c "$MDNS_SVC" >/dev/null 2>&1; then chk "hk_mdns.services.txt valid" 1
@@ -2159,20 +2754,42 @@ cmd_doctor() {
     printf '[WARN] hk_mdns.services.txt missing\n'
   fi
   if [ -f "$CFG" ]; then
-    if python3 "$CFG_PY" validate >/dev/null 2>&1; then chk "app.config.json valid" 1
+    if HAOSCTL_CONFIG="$CFG" python3 "$CFG_PY" validate >/dev/null 2>&1; then chk "app.config.json valid" 1
     else chk "app.config.json valid" 0; fi
   else
     printf '[WARN] app.config.json missing (run: haosctl config init)\n'
   fi
   [ -f "$CFG_PY" ] && chk "haosctl_cfg.py" 1 || chk "haosctl_cfg.py" 0
-  if grep -q "$SWAP_FILE" /proc/swaps 2>/dev/null; then chk "swapfile active" 1; else chk "swapfile active" 0; fi
+  if [ "$mode" = "root" ] && [ "${CFG_SWAP_MB:-2048}" -gt 0 ] 2>/dev/null; then
+    if grep -qF "$SWAP_FILE" /proc/swaps 2>/dev/null; then chk "swapfile active ($SWAP_FILE)" 1; else chk "swapfile active ($SWAP_FILE)" 0; fi
+  else
+    printf '[INFO] swapfile skipped (%s, swap_mb=%s)\n' "$mode" "${CFG_SWAP_MB:-0}"
+  fi
   if [ -n "$(qemu_pid)" ]; then chk "qemu running" 1; else chk "qemu running" 0; fi
   if mon_ok; then chk "monitor 127.0.0.1:$MON_PORT" 1; else chk "monitor 127.0.0.1:$MON_PORT" 0; fi
   if [ -n "$(mdns_pid)" ]; then chk "hk_mdns running" 1; else chk "hk_mdns running" 0; fi
   if [ -n "$(sshd_pid)" ]; then chk "sshd running" 1; else chk "sshd running" 0; fi
   collect
-  if [ "$DISK_FREE" -ge 1536 ] 2>/dev/null; then chk "disk free ${DISK_FREE}MB >= 1536MB" 1
-  else chk "disk free ${DISK_FREE}MB < 1536MB" 0; fi
+  if [ "$DISK_FREE" -ge "${DISK_MIN_FREE_MB:-1536}" ] 2>/dev/null; then
+    chk "disk free ${DISK_FREE}MB >= ${DISK_MIN_FREE_MB:-1536}MB" 1
+  else
+    chk "disk free ${DISK_FREE}MB < ${DISK_MIN_FREE_MB:-1536}MB" 0
+  fi
+  local sdk maxp prop_mon
+  sdk=$(getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n' || echo 0)
+  if [[ "$sdk" =~ ^[0-9]+$ ]] && [ "$sdk" -ge 31 ]; then
+    maxp=$(device_config get activity_manager max_phantom_processes 2>/dev/null | tr -d '\r\n' || true)
+    prop_mon=$(settings get global settings_enable_monitor_phantom_procs 2>/dev/null | tr -d '\r\n' || true)
+    if [ "$prop_mon" = "false" ] || [ "$prop_mon" = "0" ] || { [[ "$maxp" =~ ^[0-9]+$ ]] && [ "$maxp" -ge 100000 ]; }; then
+      chk "android 12+ phantom process killer disabled (sdk=$sdk)" 1
+    elif [ "$mode" != "root" ] && [ "$sdk" -ge 34 ]; then
+      printf '[WARN] android 14+ phantom process killer: enable "Disable child process restrictions" in Developer Options\n'
+    elif [ "$mode" != "root" ]; then
+      printf '[WARN] android 12-13 phantom process killer cannot be changed without root (use adb once if killed in background)\n'
+    else
+      printf '[WARN] android 12+ phantom process killer active (sdk=%s; run: haosctl phantom disable)\n' "$sdk"
+    fi
+  fi
   printf -- '-- ok=%s fail=%s --\n' "$ok" "$bad"
   [ "$bad" -eq 0 ]
 }
@@ -2185,22 +2802,29 @@ haosctl — Termux 侧控制入口
   logs <serial|qemu|mdns> [N]
   logs tail <serial|mdns> <offset> <lines>   增量读取；offset<0 返回基线
   monitor "<HMP>"                        info/help/hostfwd_add 直接可用；
-                                         hostfwd_remove/system_reset/quit 需 --confirm
+                                         hostfwd_remove/system_reset/quit/stop 需 --confirm
   start [--dry-run] [--no-mdns] [--no-sshd]
   stop [--force] [--confirm stop-qemu]
-  restart [--confirm stop-qemu]
-  reset [--confirm stop-qemu]
+  restart [--force] [--confirm stop-qemu]    停止并按最新配置重建 QEMU 进程
+  reset [--confirm stop-qemu]                不重建进程，仅 monitor system_reset 热复位
   ports list | add <proto> <host> <guest> [--persist]
             | remove <proto> <host> [--persist] [--confirm remove-port]
   mdns start | stop [--confirm mdns-down] | reload | status
-  mdns autodetect [--dry-run]           从 guest 自动探测 _hap 服务并写入/生效
+  mdns set                                   从 stdin 校验并原子写入服务表后重载
+  mdns autodetect [--dry-run]                从 guest 自动探测 mDNS 服务并写入/生效
   swap status | on | off [--confirm swap-off]
   protect on | off [--confirm protect-off] | status
+  phantom status | disable                   Android 12+ 幽灵进程限制检测与解除
   sshd start | stop [--confirm sshd-stop] | status
   config get | set | init | validate
-  disk info | trim                       info 只读；trim 在 guest 内 fstrim（在线、无需停机）
-  diag network [--deep]                  只读：解析/DNS/PTR/自定义集成诊断；
-                                         --deep 通过串口读取 Supervisor DNS 配置
+  disk info | trim
+  diag network [--deep]
+  capabilities [--json]                      返回运行模式、权限能力集与设备信息
+  install preflight [--json]                 一键安装环境预检（S0）
+  install start [options]                    后台启动可断点续跑一键安装流水线（S0–S7）
+  install status [--json]                    查询安装进度、阶段与字节数
+  install logs <offset> <lines>              增量读取安装日志（复用 logs tail 协议）
+  install cancel                             安全中止安装并清理 .tmp
   doctor
 
 会中断运行中服务的命令默认拒绝执行，必须显式加 --confirm <token>
@@ -2212,6 +2836,7 @@ USAGE
 main() {
   local cmd=${1:-}
   [ $# -gt 0 ] && shift
+  cfg_load_soft
   case "$cmd" in
     status)  cmd_status "$@" ;;
     logs)    cmd_logs "$@" ;;
@@ -2220,6 +2845,7 @@ main() {
     mdns)    cmd_mdns "$@" ;;
     swap)    cmd_swap "$@" ;;
     protect) cmd_protect "$@" ;;
+    phantom) cmd_phantom "$@" ;;
     sshd)    cmd_sshd "$@" ;;
     config)  cmd_config "$@" ;;
     disk)    cmd_disk "$@" ;;
@@ -2228,6 +2854,8 @@ main() {
     stop)    cmd_stop "$@" ;;
     restart) cmd_restart "$@" ;;
     reset)   cmd_reset "$@" ;;
+    capabilities) cmd_capabilities "$@" ;;
+    install) cmd_install "$@" ;;
     doctor)  cmd_doctor "$@" ;;
     -h|--help|help|'') usage ;;
     *) err "haosctl: 未知命令 '$cmd'"; usage >&2; exit "$E_ARGS" ;;

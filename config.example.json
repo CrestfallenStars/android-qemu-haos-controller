@@ -1,8 +1,8 @@
 {
   "version": 1,
   "mode": "slirp",
-  "image": "/data/data/com.termux/files/home/haos/haos_fresh.img",
-  "serial_log": "/data/data/com.termux/files/home/haos/serial_fresh.log",
+  "image": "/data/data/com.termux/files/home/haos/haos.img",
+  "serial_log": "/data/data/com.termux/files/home/haos/serial.log",
   "memory_mb": 2048,
   "smp": 1,
   "cpu": "cortex-a76",
@@ -22,11 +22,11 @@
     "binary": "/data/data/com.termux/files/home/haos/hk_mdns",
     "services_file": "/data/data/com.termux/files/home/haos/hk_mdns.services.txt",
     "log": "/data/data/com.termux/files/home/haos/hk_mdns.log",
-    "lan_ip": "192.168.1.100"
+    "lan_ip": ""
   },
   "swap_mb": 2048,
   "swap_file": "/data/local/tmp/swapfile",
-  "protect": ["termux", "sshd", "qemu"],
+  "protect": ["termux", "sshd", "qemu", "mdns"],
   "autostart": true,
   "keep_awake": true,
   "start_sshd": true,
