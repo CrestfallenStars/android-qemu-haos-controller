@@ -59,7 +59,7 @@ Check 'SRV port 21064 (0x5248)'      ($a.Hex -match '00005248')
 Check 'SRV port 21065 (0x5249)'      ($a.Hex -match '00005249')
 Check 'TXT sh=EXAMPLE_TXT_1'              ($a.Ascii -match 'sh=EXAMPLE_TXT_1')
 Check 'TXT sh=EXAMPLE_TXT_2'              ($a.Ascii -match 'sh=EXAMPLE_TXT_2')
-Check 'A = 192.168.1.100 (c0a812e6)' ($a.Hex -match 'c0a812e6')
+Check 'A = 192.168.1.100 (c0a80164)' ($a.Hex -match 'c0a80164')
 Check 'SRV target server name'       ($a.Ascii -match '100000000000000000000000000000000-hap')
 
 Write-Host ''

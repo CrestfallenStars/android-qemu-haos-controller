@@ -27,12 +27,14 @@
             android:src="@drawable/ic_arrow_back" />
 
         <TextView
-            style="@style/PageTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="10dp"
-            android:text="端口转发" />
+            android:text="端口转发"
+            android:textSize="18sp"
+            android:fontFamily="@font/app_font_700"
+            android:textColor="@color/text_primary" />
 
         <Button
             android:id="@+id/btnEdit"

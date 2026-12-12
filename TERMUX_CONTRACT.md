@@ -52,7 +52,7 @@ haosctl status [--json]
 {
   "ok": true,
   "version": 1,
-  "qemu": { "running": true, "pid": 6777, "elapsed_sec": 35340, "rss_mb": 1124, "swap_mb": 1485, "cpu_pct": 86 },
+  "qemu": { "running": true, "pid": 6777, "elapsed_sec": 35340, "rss_mb": 1124, "swap_mb": 1485, "mem_max_mb": 2048, "cpu_pct": 86 },
   "ha": { "ui_http": 200 },
   "ports": [
     { "proto": "tcp", "host": 8123, "guest": 8123, "listening": true },
@@ -76,6 +76,9 @@ haosctl status [--json]
 - `qemu`: **不要用 `pgrep -f qemu-system-aarch64`**（会匹配调用者 shell）；扫 `/proc/*/cmdline`，比较 `argv[0]` 的 basename。再用 `ps -o etime=,rss=,pcpu=`、`/proc/<pid>/status`。
   - `qemu.swap_mb` 取 `/proc/<pid>/status` 的 `VmSwap:`（kB→MB）；未运行时 0。
     它表示 QEMU 进程被换出的匿名内存，数值大通常意味着 TCG/HA 更容易卡顿。
+  - `qemu.mem_max_mb`（2.8.0 起）：guest 配置内存上限。优先解析运行中进程 `cmdline` 的 `-m`，
+    取不到再看 `app.config.json` 的 `memory_mb`，最后回退 2048；
+    App 用它把常驻内存/换出内存显示成 `已用 / 上限 MB`。
 - `ha.ui_http`: `curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:8123/`（2026.4.1）；若 000，再试 `http://127.0.0.1:8124/`（2026.12.2 的 80 端口转发）。
 - `ports[]`: 优先 QEMU monitor `info usernet` 的 `HOST_FORWARD`（运行时真实转发），并输出 `ports_source="monitor"`；拿不到时回退 `app.config.json`（`config`）或内置默认（`default`）。
   - listening 检查：**没有 `ss`**；用 `netstat -ltn` / `-lun`，必要时 `/proc/net/tcp{,6}`；**不要用 `netstat -c`**（连续模式，永不退出）。

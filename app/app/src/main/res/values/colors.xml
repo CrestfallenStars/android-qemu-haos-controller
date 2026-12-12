@@ -21,4 +21,12 @@
     <color name="muted">#94A3B8</color>
     <color name="nav_selected">#1565C0</color>
     <color name="nav_normal">#94A3B8</color>
+
+    <!-- 日志终端面板配色：面板本身始终是深色，不随主题切换 -->
+    <color name="log_ts">#8FA3BF</color>
+    <color name="log_info">#7DD3FC</color>
+    <color name="log_warn">#FBBF24</color>
+    <color name="log_error">#F87171</color>
+    <color name="log_proc">#5EEAD4</color>
+    <color name="log_http">#86EFAC</color>
 </resources>

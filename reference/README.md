@@ -1,6 +1,6 @@
 # reference/ — 现有实现的只读副本
 
-这些文件从 `C:\workspace\termux-automation` 复制而来，方便接手者在本文档目录内直接查看。**不要在这里改**；实际运行的是 Termux 手机上的 `~/haos` 与 PC 上的 `termux-automation`。
+这些文件从 `N:\Apps\WORKSPACE\termux-automation` 复制而来，方便接手者在本文档目录内直接查看。**不要在这里改**；实际运行的是 Termux 手机上的 `~/haos` 与 PC 上的 `termux-automation`。
 
 | 文件 | 用途 |
 |---|---|

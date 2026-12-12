@@ -4,14 +4,6 @@
 > **本阶段不打包、不自编译 QEMU。**
 > 设备：Pixel XL / Android 9 / Magisk root / Termux 已就绪。
 
-> **公开脱敏版说明**：仓库中的局域网 IP、MAC、HomeKit ID、设备序列号和本机路径均为占位符。
-> 首页状态会从 `haosctl status` 读取真实局域网 IP；代码里的 `192.168.1.100` 只是状态不可用时的占位回退，
-> 请按需替换为你手机的局域网 IP。软件功能与构建方式不变。
->
-> **Public sanitized release:** LAN IPs, MAC addresses, HomeKit IDs, device serials and local
-> paths are placeholders. The app normally reads the real phone IP from `haosctl status`;
-> `192.168.1.100` is only a fallback. Functionality and build steps are unchanged.
-
 ## 文档
 
 1. **[TUTORIAL.md](./TUTORIAL.md)** — **从零复现的完整教程**（普通 Android 设备、Termux + QEMU + 完整 HAOS）。
@@ -26,7 +18,7 @@
 
 ## 现有代码/脚本
 
-- 启动：`C:\workspace\termux-automation\_launch_fresh.sh`
+- 启动：`N:\Apps\WORKSPACE\termux-automation\_launch_fresh.sh`
 - 状态/监控：`_status_fresh.sh`、`_reboot_watch.sh`、`_host_disk.sh`、`_progress20.sh`、`_show_tail.sh`
 - 内存/保护：`_setup_mem.sh`、`_protect_ss*.sh`、`_restore_ss*.sh`
 - 端口/复位：`_repoint_8123*.sh`、`_forward_hk*.sh`、`_force_reset.sh`

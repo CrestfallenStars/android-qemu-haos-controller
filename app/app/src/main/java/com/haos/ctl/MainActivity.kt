@@ -15,7 +15,7 @@ import java.util.Locale
 /**
  * Single-activity shell: one header, four tabs, shared status source.
  */
-class MainActivity : BaseActivity(), StatusStore.Listener {
+class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
 
     private lateinit var tvHeaderSub: TextView
     private lateinit var tvHeaderBadge: TextView
@@ -59,6 +59,7 @@ class MainActivity : BaseActivity(), StatusStore.Listener {
     }
 
     private fun selectTab(index: Int) {
+        setChromeVisible(true)
         Log.d("haos-ui", "select tab $index")
         currentTab = index
         val fm = supportFragmentManager
@@ -144,6 +145,14 @@ class MainActivity : BaseActivity(), StatusStore.Listener {
         } else {
             super.onBackPressed()
         }
+    }
+
+    /** 日志页「全屏」：隐藏顶部栏与底栏，把内容区整块让给日志面板。 */
+    override fun setChromeVisible(visible: Boolean) {
+        val v = if (visible) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.headerBar).visibility = v
+        findViewById<View>(R.id.headerDivider).visibility = v
+        findViewById<View>(R.id.bottomNav).visibility = v
     }
 
     companion object {

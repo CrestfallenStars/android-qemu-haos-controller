@@ -29,6 +29,14 @@
         <activity android:name=".PortsActivity" android:exported="false" />
         <activity android:name=".AdvancedActivity" android:exported="false" />
         <activity android:name=".AppearanceActivity" android:exported="false" />
+        <activity
+            android:name=".CurtainActivity"
+            android:configChanges="uiMode|screenLayout|smallestScreenSize|screenSize|orientation|fontScale|keyboardHidden|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:theme="@style/CurtainTheme" />
 
         <service android:name=".HaosService" android:exported="false" />
 

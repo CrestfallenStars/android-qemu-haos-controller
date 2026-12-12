@@ -38,7 +38,7 @@ MDNS_SVC="$H/hk_mdns.services.txt"
 MDNS_LOG="$H/hk_mdns.log"
 SWAP_FILE="/data/local/tmp/swapfile"
 MON_PORT=4444
-HAOSCTL_VERSION="2.7.0-diag2"
+HAOSCTL_VERSION="2.8.0-mem-max"
 
 E_FAIL=1; E_ARGS=2; E_NOTRUN=3; E_ROOT=4; E_PORT=5; E_NOFILE=6
 E_DISK=7; E_MON=8; E_CONFIRM=9
@@ -103,6 +103,20 @@ rss_kb()  { awk '$1=="VmRSS:"{print $2}' "/proc/$1/status" 2>/dev/null; }
 swap_kb() { awk '$1=="VmSwap:"{print $2}' "/proc/$1/status" 2>/dev/null; }
 oom_adj() { cat "/proc/$1/oom_score_adj" 2>/dev/null; }
 nthreads(){ awk '$1=="Threads:"{print $2}' "/proc/$1/status" 2>/dev/null; }
+
+# QEMU 的 guest 内存上限（MB）：优先取运行中进程的 -m 参数，其次读配置，最后按 2048。
+# 用于首页把「常驻内存 / 换出内存」显示成 xx / 上限 MB 的对比形式。
+qemu_mem_max() {  # $1 = pid
+  [ -n "${1:-}" ] && [ -r "/proc/$1/cmdline" ] || return 1
+  tr '\000' '\n' < "/proc/$1/cmdline" 2>/dev/null | awk '
+    prev == "-m" { v = $0; gsub(/[^0-9]/, "", v); if (v != "") { print v; exit } }
+    { prev = $0 }'
+}
+
+cfg_mem_max() {
+  [ -f "$CFG" ] || return 1
+  sed -n 's/.*"memory_mb"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$CFG" 2>/dev/null | head -n 1
+}
 
 # ps etime: [[dd-]hh:]mm:ss  ->  秒
 etime_sec() {
@@ -250,6 +264,9 @@ collect() {
   else
     QRUN=0; QELAPSED=0; QRSS_MB=0; QSWAP_MB=0; QCPU=0; QTHREADS=0; QADJ=0
   fi
+  QMEM_MAX=$(qemu_mem_max "${QPID:-}")
+  [ -n "${QMEM_MAX:-}" ] || QMEM_MAX=$(cfg_mem_max)
+  QMEM_MAX=${QMEM_MAX:-2048}
 
   # HA UI：8123（2026.4.1），失败再试 8124（2026.12.2 的 80 端口转发）
   UI_HTTP=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8123/ 2>/dev/null)
@@ -370,9 +387,9 @@ emit_json() {
   printf '{'
   printf '"ok":true,"version":1,"haosctl":%s,' "$(jstr "$HAOSCTL_VERSION")"
   printf '"time":%s,' "$(jstr "$(date '+%F %T %z')")"
-  printf '"qemu":{"running":%s,"pid":%s,"count":%s,"elapsed_sec":%s,"rss_mb":%s,"swap_mb":%s,"cpu_pct":%s,"threads":%s,"oom_score_adj":%s},' \
+  printf '"qemu":{"running":%s,"pid":%s,"count":%s,"elapsed_sec":%s,"rss_mb":%s,"swap_mb":%s,"mem_max_mb":%s,"cpu_pct":%s,"threads":%s,"oom_score_adj":%s},' \
     "$(jbool "$QRUN")" "$(jnum "${QPID:-0}")" "$(jnum "$QCOUNT")" "$(jnum "$QELAPSED")" \
-    "$(jnum "$QRSS_MB")" "$(jnum "$QSWAP_MB")" "$(jnum "$QCPU")" "$(jnum "$QTHREADS")" "$(jnum "$QADJ")"
+    "$(jnum "$QRSS_MB")" "$(jnum "$QSWAP_MB")" "$(jnum "$QMEM_MAX")" "$(jnum "$QCPU")" "$(jnum "$QTHREADS")" "$(jnum "$QADJ")"
   printf '"ha":{"ui_http":%s,"ui_port":%s},' "$(jnum "$UI_HTTP")" "$(jnum "$UI_PORT")"
   printf '"ports":'; emit_ports_json
   printf ',"ports_source":%s,' "$(jstr "$PORTS_SRC")"
@@ -400,8 +417,8 @@ fmt_dur() {
 emit_text() {
   local proto host guest lis
   if [ "$QRUN" = 1 ]; then
-    printf 'qemu    : running pid=%s up=%s rss=%sMB swap=%sMB cpu=%s%% threads=%s adj=%s\n' \
-      "$QPID" "$(fmt_dur "$QELAPSED")" "$QRSS_MB" "$QSWAP_MB" "$QCPU" "$QTHREADS" "$QADJ"
+    printf 'qemu    : running pid=%s up=%s mem=%s/%sMB swap=%sMB cpu=%s%% threads=%s adj=%s\n' \
+      "$QPID" "$(fmt_dur "$QELAPSED")" "$QRSS_MB" "$QMEM_MAX" "$QSWAP_MB" "$QCPU" "$QTHREADS" "$QADJ"
   else
     printf 'qemu    : NOT RUNNING\n'
   fi

@@ -27,11 +27,13 @@
             android:src="@drawable/ic_arrow_back" />
 
         <TextView
-            style="@style/PageTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:text="界面设置" />
+            android:text="界面设置"
+            android:textSize="18sp"
+            android:fontFamily="@font/app_font_700"
+            android:textColor="@color/text_primary" />
     </LinearLayout>
 
     <View
@@ -154,11 +156,12 @@
                         android:text="字体缩放" />
 
                     <TextView
-                        style="@style/CardValue"
                         android:id="@+id/tvScaleValue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="100%"
+                        android:textSize="13sp"
+                        android:fontFamily="@font/app_font_600"
                         android:textColor="@color/primary" />
                 </LinearLayout>
 

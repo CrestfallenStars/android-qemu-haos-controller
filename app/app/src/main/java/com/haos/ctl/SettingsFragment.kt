@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
@@ -18,12 +17,13 @@ class SettingsFragment : Fragment() {
 
     private data class Choice(val label: String, val value: String)
 
-    private lateinit var spMem: Spinner
-    private lateinit var spSmp: Spinner
-    private lateinit var spCpu: Spinner
-    private lateinit var spIcount: Spinner
-    private lateinit var spAccel: Spinner
-    private lateinit var spSwap: Spinner
+    private lateinit var root: View
+    private lateinit var tvMemValue: TextView
+    private lateinit var tvSmpValue: TextView
+    private lateinit var tvCpuValue: TextView
+    private lateinit var tvIcountValue: TextView
+    private lateinit var tvAccelValue: TextView
+    private lateinit var tvSwapValue: TextView
     private lateinit var cbAutostart: CheckBox
     private lateinit var cbKeepAwake: CheckBox
     private lateinit var cbSshd: CheckBox
@@ -39,12 +39,13 @@ class SettingsFragment : Fragment() {
     ): View = inflater.inflate(R.layout.fragment_settings, container, false)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        spMem = view.findViewById(R.id.spMem)
-        spSmp = view.findViewById(R.id.spSmp)
-        spCpu = view.findViewById(R.id.spCpu)
-        spIcount = view.findViewById(R.id.spIcount)
-        spAccel = view.findViewById(R.id.spAccel)
-        spSwap = view.findViewById(R.id.spSwap)
+        root = view
+        tvMemValue = view.findViewById(R.id.tvMemValue)
+        tvSmpValue = view.findViewById(R.id.tvSmpValue)
+        tvCpuValue = view.findViewById(R.id.tvCpuValue)
+        tvIcountValue = view.findViewById(R.id.tvIcountValue)
+        tvAccelValue = view.findViewById(R.id.tvAccelValue)
+        tvSwapValue = view.findViewById(R.id.tvSwapValue)
         cbAutostart = view.findViewById(R.id.cbAutostart)
         cbKeepAwake = view.findViewById(R.id.cbKeepAwake)
         cbSshd = view.findViewById(R.id.cbSshd)
@@ -117,12 +118,18 @@ class SettingsFragment : Fragment() {
     }
 
     private fun bindConfig(o: JSONObject) {
-        setChoices(spMem, memChoices(), o.optInt("memory_mb", 2048).toString())
-        setChoices(spSmp, smpChoices(), o.optInt("smp", 1).toString())
-        setChoices(spCpu, cpuChoices(), o.optString("cpu", "cortex-a76"))
-        setChoices(spIcount, icountChoices(), o.optString("icount", "shift=3"))
-        setChoices(spAccel, accelChoices(), o.optString("accel", "tcg,thread=single,tb-size=512"))
-        setChoices(spSwap, swapChoices(), o.optInt("swap_mb", 2048).toString())
+        bindRow(R.id.rowMem, R.id.tvMemValue, "内存（MB）", memChoices(),
+            o.optInt("memory_mb", 2048).toString())
+        bindRow(R.id.rowSmp, R.id.tvSmpValue, "vCPU 数量（smp）", smpChoices(),
+            o.optInt("smp", 1).toString())
+        bindRow(R.id.rowCpu, R.id.tvCpuValue, "CPU 型号", cpuChoices(),
+            o.optString("cpu", "cortex-a76"))
+        bindRow(R.id.rowSwap, R.id.tvSwapValue, "swap（MB）", swapChoices(),
+            o.optInt("swap_mb", 2048).toString())
+        bindRow(R.id.rowIcount, R.id.tvIcountValue, "icount（时间基准）", icountChoices(),
+            o.optString("icount", "shift=3"))
+        bindRow(R.id.rowAccel, R.id.tvAccelValue, "线程模型 / 加速", accelChoices(),
+            o.optString("accel", "tcg,thread=single,tb-size=512"))
 
         cbAutostart.isChecked = o.optBoolean("autostart", true)
         cbKeepAwake.isChecked = o.optBoolean("keep_awake", true)
@@ -151,12 +158,13 @@ class SettingsFragment : Fragment() {
             )
             .setNegativeButton("取消", null)
             .setPositiveButton("恢复") { _, _ ->
-                setChoices(spMem, memChoices(), "2048")
-                setChoices(spSmp, smpChoices(), "1")
-                setChoices(spCpu, cpuChoices(), "cortex-a76")
-                setChoices(spIcount, icountChoices(), "shift=3")
-                setChoices(spAccel, accelChoices(), "tcg,thread=single,tb-size=512")
-                setChoices(spSwap, swapChoices(), "2048")
+                bindRow(R.id.rowMem, R.id.tvMemValue, "内存（MB）", memChoices(), "2048")
+                bindRow(R.id.rowSmp, R.id.tvSmpValue, "vCPU 数量（smp）", smpChoices(), "1")
+                bindRow(R.id.rowCpu, R.id.tvCpuValue, "CPU 型号", cpuChoices(), "cortex-a76")
+                bindRow(R.id.rowSwap, R.id.tvSwapValue, "swap（MB）", swapChoices(), "2048")
+                bindRow(R.id.rowIcount, R.id.tvIcountValue, "icount（时间基准）", icountChoices(), "shift=3")
+                bindRow(R.id.rowAccel, R.id.tvAccelValue, "线程模型 / 加速", accelChoices(),
+                    "tcg,thread=single,tb-size=512")
                 tvSettingsMsg.text = "已恢复默认运行参数；点「保存配置（不重启）」后生效。"
             }
             .show()
@@ -168,12 +176,12 @@ class SettingsFragment : Fragment() {
             return null
         }
         return try {
-            o.put("memory_mb", valueOf(spMem).toInt())
-            o.put("smp", valueOf(spSmp).toInt())
-            o.put("cpu", valueOf(spCpu))
-            o.put("icount", valueOf(spIcount))
-            o.put("accel", valueOf(spAccel))
-            o.put("swap_mb", valueOf(spSwap).toInt())
+            o.put("memory_mb", valueOf(tvMemValue).toInt())
+            o.put("smp", valueOf(tvSmpValue).toInt())
+            o.put("cpu", valueOf(tvCpuValue))
+            o.put("icount", valueOf(tvIcountValue))
+            o.put("accel", valueOf(tvAccelValue))
+            o.put("swap_mb", valueOf(tvSwapValue).toInt())
             o.put("autostart", cbAutostart.isChecked)
             o.put("keep_awake", cbKeepAwake.isChecked)
             o.put("start_sshd", cbSshd.isChecked)
@@ -233,7 +241,7 @@ class SettingsFragment : Fragment() {
         tvSettingsMsg.text = "$label 执行中…"
     }
 
-    // ---------------- spinners ----------------
+    // ---------------- 设置行（点击弹出选择框） ----------------
 
     private fun memChoices() = numbers(listOf(1024, 1536, 1792, 2048, 2560, 3072))
     private fun smpChoices() = numbers(listOf(1, 2, 3, 4))
@@ -252,25 +260,38 @@ class SettingsFragment : Fragment() {
 
     private fun numbers(values: List<Int>): List<Choice> = values.map { Choice(it.toString(), it.toString()) }
 
-    private fun setChoices(sp: Spinner, base: List<Choice>, current: String) {
+    /**
+     * 把一行绑定成「当前值 + 点击弹选择框」。
+     * 当前值不在候选表里时（例如手工改过 app.config.json），把它插到最前面，避免显示错位。
+     */
+    private fun bindRow(
+        rowId: Int, valueId: Int, title: String, base: List<Choice>, current: String
+    ) {
         val list = base.toMutableList()
         if (current.isNotEmpty() && list.none { it.value == current }) {
             list.add(0, Choice(current, current))
         }
-        val adapter = android.widget.ArrayAdapter(
-            requireContext(), android.R.layout.simple_spinner_item, list.map { it.label }
-        )
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        sp.adapter = adapter
-        sp.tag = list
-        val idx = list.indexOfFirst { it.value == current }
-        if (idx >= 0) sp.setSelection(idx)
+        val cur = list.firstOrNull { it.value == current } ?: list.first()
+        val value = root.findViewById<TextView>(valueId)
+        value.text = cur.label
+        value.tag = cur.value
+        root.findViewById<View>(rowId).setOnClickListener { showPicker(title, list, value) }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun valueOf(sp: Spinner): String {
-        val list = sp.tag as? List<Choice> ?: return ""
-        val pos = sp.selectedItemPosition
-        return list.getOrNull(pos)?.value ?: ""
+    private fun showPicker(title: String, list: List<Choice>, value: TextView) {
+        val labels = list.map { it.label }.toTypedArray()
+        val checked = list.indexOfFirst { it.value == (value.tag as? String ?: "") }.coerceAtLeast(0)
+        AlertDialog.Builder(requireContext())
+            .setTitle(title)
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                val choice = list[which]
+                value.text = choice.label
+                value.tag = choice.value
+                dialog.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
+
+    private fun valueOf(value: TextView): String = value.tag as? String ?: ""
 }

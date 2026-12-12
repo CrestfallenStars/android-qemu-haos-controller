@@ -6,6 +6,7 @@
     android:background="@color/bg">
 
     <LinearLayout
+        android:id="@+id/headerBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
@@ -41,7 +42,6 @@
         </LinearLayout>
 
         <TextView
-            style="@style/PillText"
             android:id="@+id/tvHeaderBadge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -53,10 +53,13 @@
             android:gravity="center"
             android:background="@drawable/bg_pill_idle"
             android:text="同步中"
+            android:textSize="12sp"
+            android:fontFamily="@font/app_font_600"
             android:textColor="@color/text_secondary" />
     </LinearLayout>
 
     <View
+        android:id="@+id/headerDivider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="@color/divider" />
