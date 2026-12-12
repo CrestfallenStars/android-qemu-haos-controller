@@ -55,16 +55,16 @@ class AppearanceActivity : BaseActivity() {
             UiPrefs.setThemeMode(this, mode)
             val target = UiPrefs.nightMode(this)
             if (AppCompatDelegate.getDefaultNightMode() != target) {
-                AppCompatDelegate.setDefaultNightMode(target)
+                switchNightModeSmoothly(target)
             } else {
-                recreate()
+                recreateSmoothly(target)
             }
         }
 
         swFollowFont.setOnCheckedChangeListener { _, checked ->
             if (binding) return@setOnCheckedChangeListener
             UiPrefs.setFollowSystemFont(this, checked)
-            recreate()
+            recreateSmoothly()
         }
 
         swFollowScale.setOnCheckedChangeListener { _, checked ->
@@ -73,7 +73,7 @@ class AppearanceActivity : BaseActivity() {
                 UiPrefs.setFontScale(this, systemFontScale())
             }
             UiPrefs.setFollowSystemFontScale(this, checked)
-            recreate()
+            recreateSmoothly()
         }
 
         sbFontScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -87,7 +87,7 @@ class AppearanceActivity : BaseActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 if (binding) return
                 UiPrefs.setFontScale(this@AppearanceActivity, progressToScale(seekBar?.progress ?: 4))
-                recreate()
+                recreateSmoothly()
             }
         })
 

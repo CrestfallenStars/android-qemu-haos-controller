@@ -3,8 +3,8 @@
 > 面向接手模型/开发者。目标：在 **不打包/不自编译 QEMU** 的前提下，做一个简单的 Android App，通过 Termux 现成环境管理 HAOS 的启动、保活、设置、日志和 HomeKit mDNS。
 >
 > 生成时间：2026-12-11（设备/宿主本地时间）
-> 工作区：`C:\workspace`
-> 主要目录：`C:\workspace\termux-automation`（PC 侧脚本与工具）、`C:\workspace\android-haos-app`（本文档与 App 规格）
+> 工作区：`N:\Apps\WORKSPACE`
+> 主要目录：`N:\Apps\WORKSPACE\termux-automation`（PC 侧脚本与工具）、`N:\Apps\WORKSPACE\android-haos-app`（本文档与 App 规格）
 
 ---
 
@@ -45,7 +45,7 @@
 | 内核 | 4.9.194，无 KVM，只能 TCG |
 | Wi-Fi | 192.168.1.100/24，网关 192.168.1.1（Huawei EchoLife ONT/光猫路由） |
 | adb 序列号 | `device-serial` |
-| adb 路径 | `C:\tools\android\platform-tools\adb.exe` |
+| adb 路径 | `N:\rea-tools\android\platform-tools\adb.exe` |
 | Termux 包 | `com.termux`，uid 10697，SSH 端口 8022 |
 | Termux HOME | `/data/data/com.termux/files/home` |
 | HAOS 目录 | `~/haos`（= `/data/data/com.termux/files/home/haos`） |
@@ -59,20 +59,20 @@
 
 ### 3.1 SSH（当前有效）
 
-PC 侧工作区 `C:\workspace\termux-automation`：
+PC 侧工作区 `N:\Apps\WORKSPACE\termux-automation`：
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-cd C:\workspace\termux-automation
+cd N:\Apps\WORKSPACE\termux-automation
 .\termux.ps1 status
 .\termux.ps1 run .\_status_fresh.sh
 ```
 
-- `config.json` 当前为 **user=root**（工作区副本；`C:\Users\user\Documents\deepseek-harness\...` 的原始副本是 u0_a697）。
+- `config.json` 当前为 **user=root**（工作区副本；`C:\Users\user\Documents\deepseek-harness\...` 的原始副本是 u0_axxx）。
 - 密钥：`keys/id_ed25519`（无口令）+ `keys/known_hosts`。
 - 注意：手机重启后 sshd 不会自动启动；需要用 adb 兜底：
   ```powershell
-  C:\tools\android\platform-tools\adb.exe -s device-serial push .\_start_sshd.sh /data/local/tmp/start_sshd.sh
+  N:\rea-tools\android\platform-tools\adb.exe -s device-serial push .\_start_sshd.sh /data/local/tmp/start_sshd.sh
   adb -s device-serial shell chmod 755 /data/local/tmp/start_sshd.sh
   adb -s device-serial shell su -c /data/local/tmp/start_sshd.sh
   ```
@@ -185,7 +185,7 @@ Android (root)
 console=ttyAMA0 systemd.log_color=0 systemd.show_status=1 systemd.log_target=console systemd.journald.forward_to_console=1 nokaslr
 ```
 
-`grubenv` 关键项：`A_OK=1`、`A_TRY`（启动时自增，HAOS 启动成功后自动归 0）、`MACHINE_ID=00000000000000000000000000000000`。
+`grubenv` 关键项：`A_OK=1`、`A_TRY`（启动时自增，HAOS 启动成功后自动归 0）、`MACHINE_ID=130d0e40418d43d6866d46bf055fdba3`。
 
 **重要**：不要按内容搜索 grubenv；用 mtools 按路径写。详细历史坑见 `termux-automation/HANDOFF.md` 第 9/10 节（qcow2 偏移、字符串搜索毁 GRUB 等）。
 
@@ -334,7 +334,7 @@ printf 'root\n' > work/ser.in
 tail -n 20 serial_fresh.log
 
 # mDNS 验证（PC）
-powershell -File C:\workspace\termux-automation\_mdns_query.ps1
+powershell -File N:\Apps\WORKSPACE\termux-automation\_mdns_query.ps1
 ```
 
 ---
@@ -343,18 +343,18 @@ powershell -File C:\workspace\termux-automation\_mdns_query.ps1
 
 | 材料 | 路径 |
 |---|---|
-| 从零教程 | `C:\workspace\android-haos-app\TUTORIAL.md` |
-| 本交接 | `C:\workspace\android-haos-app\HANDOFF.md` |
-| 实测环境与修正 | `C:\workspace\android-haos-app\ENVIRONMENT_FACTS.md` |
-| App 规格 | `C:\workspace\android-haos-app\APP_SPEC.md` |
-| Termux 契约 | `C:\workspace\android-haos-app\TERMUX_CONTRACT.md` |
-| 配置示例 | `C:\workspace\android-haos-app\config.example.json` |
-| 实时快照 | `C:\workspace\android-haos-app\CURRENT_STATE.md` |
-| 现有启动脚本 | `C:\workspace\termux-automation\_launch_fresh.sh` |
-| mDNS C 源码 | `C:\workspace\termux-automation\hk_mdns.c` |
-| mDNS Python 回退 | `C:\workspace\termux-automation\hk_mdns_proxy.py` |
+| 从零教程 | `N:\Apps\WORKSPACE\android-haos-app\TUTORIAL.md` |
+| 本交接 | `N:\Apps\WORKSPACE\android-haos-app\HANDOFF.md` |
+| 实测环境与修正 | `N:\Apps\WORKSPACE\android-haos-app\ENVIRONMENT_FACTS.md` |
+| App 规格 | `N:\Apps\WORKSPACE\android-haos-app\APP_SPEC.md` |
+| Termux 契约 | `N:\Apps\WORKSPACE\android-haos-app\TERMUX_CONTRACT.md` |
+| 配置示例 | `N:\Apps\WORKSPACE\android-haos-app\config.example.json` |
+| 实时快照 | `N:\Apps\WORKSPACE\android-haos-app\CURRENT_STATE.md` |
+| 现有启动脚本 | `N:\Apps\WORKSPACE\termux-automation\_launch_fresh.sh` |
+| mDNS C 源码 | `N:\Apps\WORKSPACE\termux-automation\hk_mdns.c` |
+| mDNS Python 回退 | `N:\Apps\WORKSPACE\termux-automation\hk_mdns_proxy.py` |
 | 状态/监控脚本 | `_status_fresh.sh`、`_reboot_watch.sh`、`_host_disk.sh`、`_progress20.sh`、`_show_tail.sh` |
 | guest 探针 | `_guest_*.sh`（串口发送/读取，登录 root 后使用） |
 | 端口/重启操作 | `_repoint_8123*.sh`、`_forward_hk*.sh`、`_force_reset.sh` |
 | 内存/保护 | `_setup_mem.sh`、`_protect_ss*.sh`、`_restore_ss*.sh` |
-| 历史交接（DeepSeek） | `C:\workspace\termux-automation\HANDOFF.md` |
+| 历史交接（DeepSeek） | `N:\Apps\WORKSPACE\termux-automation\HANDOFF.md` |

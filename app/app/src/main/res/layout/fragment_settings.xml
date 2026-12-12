@@ -54,98 +54,125 @@
                     android:text="恢复默认" />
             </LinearLayout>
 
-            <LinearLayout
+            <View
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="1dp"
                 android:layout_marginTop="8dp"
-                android:orientation="horizontal">
+                android:background="@color/divider" />
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-                    <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="内存 (MB)" />
-                    <Spinner android:id="@+id/spMem" android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
+            <LinearLayout
+                android:id="@+id/rowMem"
+                style="@style/SettingRow"
+                android:layout_marginTop="2dp">
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="12dp"
-                    android:orientation="vertical">
-                    <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="vCPU (smp)" />
-                    <Spinner android:id="@+id/spSmp" android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
+                <TextView
+                    style="@style/SettingRowLabel"
+                    android:text="内存（MB）" />
+
+                <TextView
+                    android:id="@+id/tvMemValue"
+                    style="@style/SettingRowValue"
+                    android:text="—" />
+
+                <ImageView style="@style/SettingRowChevron" />
             </LinearLayout>
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
+                android:id="@+id/rowSmp"
+                style="@style/SettingRow">
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-                    <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="CPU 型号" />
-                    <Spinner android:id="@+id/spCpu" android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
+                <TextView
+                    style="@style/SettingRowLabel"
+                    android:text="vCPU 数量（smp）" />
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="12dp"
-                    android:orientation="vertical">
-                    <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="swap (MB)" />
-                    <Spinner android:id="@+id/spSwap" android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/tvSmpValue"
+                    style="@style/SettingRowValue"
+                    android:text="—" />
+
+                <ImageView style="@style/SettingRowChevron" />
             </LinearLayout>
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-                <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:text="icount" />
-                <Spinner android:id="@+id/spIcount" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1"
-                    android:layout_marginStart="8dp" />
+                android:id="@+id/rowCpu"
+                style="@style/SettingRow">
+
+                <TextView
+                    style="@style/SettingRowLabel"
+                    android:text="CPU 型号" />
+
+                <TextView
+                    android:id="@+id/tvCpuValue"
+                    style="@style/SettingRowValue"
+                    android:text="—" />
+
+                <ImageView style="@style/SettingRowChevron" />
             </LinearLayout>
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-                <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:text="线程模型" />
-                <Spinner android:id="@+id/spAccel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1"
-                    android:layout_marginStart="8dp" />
+                android:id="@+id/rowSwap"
+                style="@style/SettingRow">
+
+                <TextView
+                    style="@style/SettingRowLabel"
+                    android:text="swap（MB）" />
+
+                <TextView
+                    android:id="@+id/tvSwapValue"
+                    style="@style/SettingRowValue"
+                    android:text="—" />
+
+                <ImageView style="@style/SettingRowChevron" />
             </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/divider" />
+
+            <LinearLayout
+                android:id="@+id/rowIcount"
+                style="@style/SettingRow">
+
+                <TextView
+                    style="@style/SettingRowLabel"
+                    android:text="icount（时间基准）" />
+
+                <TextView
+                    android:id="@+id/tvIcountValue"
+                    style="@style/SettingRowValue"
+                    android:text="—" />
+
+                <ImageView style="@style/SettingRowChevron" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowAccel"
+                style="@style/SettingRow">
+
+                <TextView
+                    style="@style/SettingRowLabel"
+                    android:text="线程模型 / 加速" />
+
+                <TextView
+                    android:id="@+id/tvAccelValue"
+                    style="@style/SettingRowValue"
+                    android:text="—" />
+
+                <ImageView style="@style/SettingRowChevron" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/divider" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="推荐 icount shift=3 + 单线程；关闭或改错可能导致定时器异常、CPU 占用异常。修改后点下方「保存配置（不重启）」，重启 HAOS 后生效。"
-                android:textSize="11sp"
+                android:layout_marginTop="10dp"
+                android:text="推荐 icount shift=3 + 单线程；关闭或改错可能导致定时器异常、CPU 占用异常。点任意一行可修改当前值，修改后需保存。"
+                android:textSize="12sp"
                 android:textColor="@color/text_secondary" />
         </LinearLayout>
 

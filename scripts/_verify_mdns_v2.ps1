@@ -92,7 +92,7 @@ if ($r.Count -gt 0) {
   Check 'v2 PTR SRV port 21064'     ($r[0].Hex -match '00005248') ''
   Check 'v2 PTR SRV port 21065'     ($r[0].Hex -match '00005249') ''
   Check 'v2 PTR TXT sh=EXAMPLE_TXT_1'    ($a -match 'sh=EXAMPLE_TXT_1') ''
-  Check 'v2 PTR A = 192.168.1.100' ($r[0].Hex -match 'c0a812e6') ''
+  Check 'v2 PTR A = 192.168.1.100' ($r[0].Hex -match 'c0a80164') ''
 }
 
 # 2) byte-for-byte comparison with live v1 (ephemeral local port, unicast answer)
@@ -123,7 +123,7 @@ if ($r.Count -gt 0) {
 # 5) v2 server A record
 $r = Invoke-MdnsQuery -Port 5354 -Name $server -QType 1
 Check 'v2 A(server) answered' ($r.Count -gt 0) ''
-if ($r.Count -gt 0) { Check 'v2 A(server) = 192.168.1.100' ($r[0].Hex -match 'c0a812e6') '' }
+if ($r.Count -gt 0) { Check 'v2 A(server) = 192.168.1.100' ($r[0].Hex -match 'c0a80164') '' }
 
 # 6) v2 ANY on the type
 $r = Invoke-MdnsQuery -Port 5354 -Name '_hap._tcp.local.' -QType 255

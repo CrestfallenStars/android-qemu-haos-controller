@@ -33,7 +33,7 @@
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-cd C:\workspace\termux-automation
+cd N:\Apps\WORKSPACE\termux-automation
 
 .\termux.ps1 run .\_host_disk.sh
 .\termux.ps1 run .\_status_fresh.sh

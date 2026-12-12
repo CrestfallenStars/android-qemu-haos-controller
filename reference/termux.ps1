@@ -33,7 +33,7 @@ $KnownHosts  = Join-Path $ScriptDir 'keys\known_hosts'
 $AdbCandidates = @(
     $env:REA_ADB_PATH,
     (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
-    'C:\tools\android\platform-tools\adb.exe',
+    'N:\rea-tools\android\platform-tools\adb.exe',
     'adb'
 )
 

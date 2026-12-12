@@ -179,7 +179,6 @@ class PortsActivity : BaseActivity() {
             }
             left.addView(TextView(this).apply {
                 text = Labels.port(p.host).name
-                setTextAppearance(this@PortsActivity, R.style.TextWeightSemiBold)
                 textSize = 14f
                 setTextColor(color(R.color.text_primary))
             })
@@ -194,7 +193,7 @@ class PortsActivity : BaseActivity() {
             if (!editing) {
                 top.addView(TextView(this).apply {
                     text = if (p.enabled) "启用" else "停用"
-                    setTextAppearance(this@PortsActivity, R.style.PillText)
+                    textSize = 12f
                     setTextColor(color(if (p.enabled) R.color.ok else R.color.text_secondary))
                     setPadding(dp(12), dp(4), dp(12), dp(4))
                     setBackgroundResource(if (p.enabled) R.drawable.bg_pill_ok else R.drawable.bg_pill_idle)
@@ -224,7 +223,7 @@ class PortsActivity : BaseActivity() {
                 }
                 bottom.addView(TextView(this).apply {
                     text = "删除"
-                    setTextAppearance(this@PortsActivity, R.style.PillText)
+                    textSize = 12f
                     setTextColor(color(R.color.warn))
                     setPadding(dp(12), dp(4), dp(12), dp(4))
                     setBackgroundResource(R.drawable.bg_pill_bad)

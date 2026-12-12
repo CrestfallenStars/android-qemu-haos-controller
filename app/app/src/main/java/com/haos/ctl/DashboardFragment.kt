@@ -139,11 +139,17 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
         tvInfoGuestUp.text = phase.uptime.ifBlank { "—" }
         tvInfoPid.text = if (st.qemuRunning) st.qemuPid.toString() else "—"
         tvInfoCpu.text = if (st.qemuRunning) "${st.cpuPct}%" else "—"
-        tvInfoRss.text = if (st.qemuRunning) "${st.rssMb} MB" else "—"
+        val memMax = st.memMaxMb
+        tvInfoRss.text = when {
+            !st.qemuRunning -> "—"
+            memMax > 0 -> "${st.rssMb} / $memMax MB"
+            else -> "${st.rssMb} MB"
+        }
         tvInfoHa.text = when {
             !st.qemuRunning -> "—"
             st.uiHttp == 0 -> "无响应"
-            else -> st.uiHttp.toString()
+            st.uiHttp in 200..399 -> "正常 (${st.uiHttp})"
+            else -> "异常 (${st.uiHttp})"
         }
         tvInfoSshd.text = if (st.sshdRunning) "运行" else "停止"
 
@@ -151,7 +157,11 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
         val listening = st.ports.count { it.listening }
         tvInfoPorts.text = if (st.ports.isEmpty()) "—" else "$listening/${st.ports.size} 可达"
         val swapUsed = (st.swapTotalMb - st.swapFreeMb).coerceAtLeast(0)
-        tvInfoSwap.text = if (st.qemuRunning) "${st.qemuSwapMb} MB" else "—"
+        tvInfoSwap.text = when {
+            !st.qemuRunning -> "—"
+            memMax > 0 -> "${st.qemuSwapMb} / $memMax MB"
+            else -> "${st.qemuSwapMb} MB"
+        }
         tvPhoneSwap.text = if (st.swapTotalMb <= 0) {
             "未启用"
         } else {
@@ -164,11 +174,76 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
             color(if (st.qemuRunning) R.color.warn else R.color.primary)
         )
 
-        tvMem.text = "可用 ${st.memAvailMb} / 总 ${st.memTotalMb} MB"
+        tvMem.text = "可用 ${st.memAvailMb} MB / 总 ${st.memTotalMb} MB"
         tvDisk.text = "${st.diskFreeMb} MB"
         tvImage.text = "${st.imageMb} MB"
         tvBoot.text = "${st.rounds} 轮 · 重启 ${st.reboots} 次 · A_TRY ${if (st.aTry < 0) "n/a" else st.aTry}"
         tvNet.text = st.lanIp
+        renderHealthColors(st, listening)
+    }
+
+    /**
+     * 只给「能反映健康状态」的数值上色：性能类按 宽松/偏紧/紧张 三档，
+     * 状态类按 正常/异常 两档；其余（PID、运行时长、镜像占用、IP 等）保持中性，
+     * 避免整页彩色化而失去提示意义。
+     */
+    private fun renderHealthColors(st: Status, listening: Int) {
+        val neutral = color(R.color.text_primary)
+        val muted = color(R.color.text_secondary)
+
+        tvInfoPid.setTextColor(neutral)
+        tvInfoRss.setTextColor(neutral)
+        tvInfoGuestUp.setTextColor(neutral)
+        tvInfoSshd.setTextColor(neutral)
+        tvInfoMdns.setTextColor(neutral)
+        tvPhoneSwap.setTextColor(neutral)
+        tvImage.setTextColor(neutral)
+        tvBoot.setTextColor(neutral)
+        tvNet.setTextColor(neutral)
+
+        if (!st.qemuRunning) {
+            tvInfoCpu.setTextColor(muted)
+            tvInfoHa.setTextColor(muted)
+            tvInfoPorts.setTextColor(muted)
+            tvInfoSwap.setTextColor(muted)
+            tvMem.setTextColor(muted)
+            return
+        }
+
+        tvInfoCpu.setTextColor(higherIsWorse(st.cpuPct, 60, 85))
+        tvInfoSwap.setTextColor(higherIsWorse(st.qemuSwapMb, 256, 768))
+
+        // 端口可达数：全通=绿，全断=红，部分=琥珀
+        tvInfoPorts.setTextColor(
+            when {
+                st.ports.isEmpty() -> neutral
+                listening == st.ports.size -> color(R.color.ok)
+                listening == 0 -> color(R.color.warn)
+                else -> color(R.color.caution)
+            }
+        )
+
+        tvInfoHa.setTextColor(
+            if (st.uiHttp in 200..399) color(R.color.ok) else color(R.color.warn)
+        )
+
+        val availPct = if (st.memTotalMb > 0) st.memAvailMb * 100 / st.memTotalMb else 100
+        tvMem.setTextColor(lowerIsWorse(availPct, 25, 12))
+        tvDisk.setTextColor(lowerIsWorse(st.diskFreeMb, 3000, 1500))
+    }
+
+    /** value ≥ cautionAt 转琥珀，≥ warnAt 转红。 */
+    private fun higherIsWorse(value: Int, cautionAt: Int, warnAt: Int): Int = when {
+        value >= warnAt -> color(R.color.warn)
+        value >= cautionAt -> color(R.color.caution)
+        else -> color(R.color.ok)
+    }
+
+    /** value ≤ cautionAt 转琥珀，≤ warnAt 转红。 */
+    private fun lowerIsWorse(value: Int, cautionAt: Int, warnAt: Int): Int = when {
+        value <= warnAt -> color(R.color.warn)
+        value <= cautionAt -> color(R.color.caution)
+        else -> color(R.color.ok)
     }
 
     private fun renderMemState(st: Status, swapUsed: Int) {
@@ -211,18 +286,19 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
     }
 
     private fun clearGrid() {
+        val muted = color(R.color.text_secondary)
         for (v in listOf(
             tvInfoGuestUp, tvInfoPid, tvInfoCpu, tvInfoRss, tvInfoHa, tvInfoSshd,
             tvInfoMdns, tvInfoPorts, tvInfoSwap, tvPhoneSwap
         )) {
             v.text = "—"
+            v.setTextColor(muted)
         }
         llMemState.visibility = View.GONE
-        tvMem.text = "—"
-        tvDisk.text = "—"
-        tvImage.text = "—"
-        tvBoot.text = "—"
-        tvNet.text = "—"
+        for (v in listOf(tvMem, tvDisk, tvImage, tvBoot, tvNet)) {
+            v.text = "—"
+            v.setTextColor(muted)
+        }
     }
 
     private fun toggle() {

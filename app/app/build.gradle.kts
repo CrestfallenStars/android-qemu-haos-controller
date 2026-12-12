@@ -11,8 +11,8 @@ android {
         applicationId = "com.haos.ctl"
         minSdk = 28
         targetSdk = 28
-        versionCode = 11
-        versionName = "0.5.0"
+        versionCode = 14
+        versionName = "0.6.0"
     }
 
     buildTypes {
