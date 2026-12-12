@@ -1,29 +1,27 @@
-# Android / Gradle build output
-/app/.gradle/
-/app/app/build/
-/app/app/release/
-/app/local.properties
-/app/.idea/
-/app/captures/
-/app/.externalNativeBuild/
-/app/app/.cxx/
-/app/.kotlin/
+# Android / Gradle
+app/.gradle/
+app/build/
+app/app/build/
+app/local.properties
+app/.idea/
+*.iml
 *.apk
 *.aab
-*.ap_
-*.dex
-*.hprof
-*.iml
+*.keystore
+*.jks
 
-# Termux build output (keep sources and service table)
-/termux/hk_mdns
-/termux/hk_mdns_v2
-/termux/*.o
-/termux/*.bak
-/termux/*.bak-*
+# Python
+__pycache__/
+*.py[cod]
 
-# Logs and transient probe artifacts
+# C binaries & temporary artifacts
+termux/hk_mdns
+*.o
 *.log
-/serial_probe.log
-/statusbar.png
-/ui_*.xml
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+
+# Local release output
+dist/

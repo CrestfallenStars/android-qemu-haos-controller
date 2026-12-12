@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""haosctl_cfg.py - config helper for haosctl (the phone has no jq).
+"""haosctl_cfg.py - config helper for haosctl (no jq dependency on Android/Termux).
 
 Subcommands:
   dump                      shell assignments (shlex-quoted) for haosctl
@@ -10,6 +10,7 @@ Subcommands:
   add-port <proto> <host> <guest>      persist a port forward
   remove-port <proto> <host>           remove a persisted port forward
 """
+import ipaddress
 import json
 import os
 import re
@@ -30,8 +31,8 @@ MDNS_KEYS = ["enabled", "binary", "services_file", "log", "lan_ip"]
 DEFAULT_CONFIG = {
     "version": 1,
     "mode": "slirp",
-    "image": H + "/haos_fresh.img",
-    "serial_log": H + "/serial_fresh.log",
+    "image": H + "/haos.img",
+    "serial_log": H + "/serial.log",
     "memory_mb": 2048,
     "smp": 1,
     "cpu": "cortex-a76",
@@ -51,17 +52,19 @@ DEFAULT_CONFIG = {
         "binary": H + "/hk_mdns",
         "services_file": H + "/hk_mdns.services.txt",
         "log": H + "/hk_mdns.log",
-        "lan_ip": "192.168.1.100",
+        "lan_ip": "",
     },
     "swap_mb": 2048,
     "swap_file": "/data/local/tmp/swapfile",
-    "protect": ["termux", "sshd", "qemu"],
+    "protect": ["termux", "sshd", "qemu", "mdns"],
     "autostart": True,
     "keep_awake": True,
     "start_sshd": True,
     "reset_a_try_on_start": True,
     "disk_min_free_mb": 1536,
 }
+
+FORBIDDEN_SWAP_PREFIXES = ("/dev/", "/system/", "/vendor/", "/proc/", "/sys/", "/boot/")
 
 
 def die(msg, code=1):
@@ -81,6 +84,7 @@ def load():
 
 def save(cfg):
     d = os.path.dirname(CFG) or "."
+    os.makedirs(d, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".app.config.", dir=d)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -102,7 +106,29 @@ def is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
 
 
-def validate(cfg):
+def is_safe_abs_path(v, forbid_comma=False):
+    if not isinstance(v, str) or not v.startswith("/") or len(v) > 512:
+        return False
+    if any(ord(c) < 32 or ord(c) == 127 for c in v):
+        return False
+    if forbid_comma and "," in v:
+        return False
+    return True
+
+
+def parse_monitor_port(mon):
+    if not isinstance(mon, str):
+        return None
+    m = re.fullmatch(r"tcp:127\.0\.0\.1:(\d{1,5})", mon)
+    if not m:
+        return None
+    port = int(m.group(1))
+    if not (1 <= port <= 65535):
+        return None
+    return port
+
+
+def validate(cfg, check_exists=True):
     errs = []
 
     def need(key, typ):
@@ -125,12 +151,20 @@ def validate(cfg):
         errs.append("mode 目前只支持 slirp")
 
     image = need("image", str)
-    if image is not None and not os.path.exists(image):
-        errs.append("镜像不存在: %s" % image)
+    if image is not None:
+        if not is_safe_abs_path(image, forbid_comma=True):
+            errs.append("image 必须是合法绝对路径且不能包含逗号或控制字符")
+        elif check_exists and not os.path.isfile(image):
+            errs.append("镜像文件不存在: %s" % image)
+
+    serial_log = need("serial_log", str)
+    if serial_log is not None and not is_safe_abs_path(serial_log):
+        errs.append("serial_log 必须是合法绝对路径")
 
     mem = need("memory_mb", int)
     if mem is not None and not (256 <= mem <= 8192):
         errs.append("memory_mb 超出范围 256-8192")
+
     smp = need("smp", int)
     if smp is not None and not (1 <= smp <= 8):
         errs.append("smp 超出范围 1-8")
@@ -148,8 +182,8 @@ def validate(cfg):
         errs.append("icount 含非法字符")
 
     mon = need("monitor", str)
-    if mon is not None and not re.fullmatch(r"tcp:127\.0\.0\.1:\d{1,5}", mon):
-        errs.append("monitor 必须是 tcp:127.0.0.1:<port>（不允许暴露到 LAN）")
+    if mon is not None and parse_monitor_port(mon) is None:
+        errs.append("monitor 必须是 tcp:127.0.0.1:<1-65535>（不允许暴露到 LAN）")
 
     ports = cfg.get("ports")
     if not isinstance(ports, list):
@@ -183,13 +217,34 @@ def validate(cfg):
         for k in MDNS_KEYS:
             if k not in mdns:
                 errs.append("mdns.%s 缺失" % k)
-        if isinstance(mdns.get("lan_ip"), str) and mdns["lan_ip"]:
-            if not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", mdns["lan_ip"]):
-                errs.append("mdns.lan_ip 不是合法 IPv4")
+        if "enabled" in mdns and not isinstance(mdns["enabled"], bool):
+            errs.append("mdns.enabled 必须是布尔值")
+        for pk in ("binary", "services_file", "log"):
+            if pk in mdns and not is_safe_abs_path(mdns[pk]):
+                errs.append("mdns.%s 必须是合法绝对路径" % pk)
+        if "lan_ip" in mdns:
+            lip = mdns["lan_ip"]
+            if not isinstance(lip, str):
+                errs.append("mdns.lan_ip 必须是字符串")
+            elif lip:
+                try:
+                    ipaddress.IPv4Address(lip)
+                except ValueError:
+                    errs.append("mdns.lan_ip 不是合法 IPv4: %s" % lip)
 
     swap = cfg.get("swap_mb", 0)
     if not is_int(swap) or not (0 <= swap <= 8192):
         errs.append("swap_mb 必须是 0-8192 的整数")
+
+    swap_file = cfg.get("swap_file", "/data/local/tmp/swapfile")
+    if not is_safe_abs_path(swap_file):
+        errs.append("swap_file 必须是合法绝对路径")
+    else:
+        norm_swap = os.path.normpath(swap_file)
+        if any(norm_swap.startswith(pfx.rstrip("/")) and
+               (norm_swap == pfx.rstrip("/") or norm_swap.startswith(pfx))
+               for pfx in FORBIDDEN_SWAP_PREFIXES):
+            errs.append("swap_file 不能指向系统/设备目录: %s" % swap_file)
 
     dmin = cfg.get("disk_min_free_mb", 1536)
     if not is_int(dmin) or dmin < 0:
@@ -200,8 +255,11 @@ def validate(cfg):
             errs.append("%s 必须是布尔值" % k)
 
     prot = cfg.get("protect", [])
-    if not isinstance(prot, list) or any(not isinstance(x, str) for x in prot):
-        errs.append("protect 必须是字符串数组")
+    if not isinstance(prot, list) or any(
+        not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", x)
+        for x in prot
+    ):
+        errs.append("protect 必须是合法进程名字符串数组")
 
     return errs
 
@@ -216,6 +274,9 @@ def cmd_dump():
         elif v is None:
             v = ""
         out.append("CFG_%s=%s" % (k.upper(), shlex.quote(str(v))))
+    mon_port = parse_monitor_port(cfg.get("monitor", "")) or 4444
+    out.append("CFG_MONITOR_PORT=%s" % shlex.quote(str(mon_port)))
+
     mdns = cfg.get("mdns", {}) or {}
     for k in MDNS_KEYS:
         v = mdns.get(k)
@@ -225,7 +286,7 @@ def cmd_dump():
             v = ""
         out.append("CFG_MDNS_%s=%s" % (k.upper(), shlex.quote(str(v))))
     prot = cfg.get("protect", []) or []
-    out.append("CFG_PROTECT=%s" % shlex.quote(" ".join(prot)))
+    out.append("CFG_PROTECT=%s" % shlex.quote(" ".join(str(x) for x in prot)))
     for p in cfg.get("ports", []) or []:
         if not p.get("enabled", True):
             continue
@@ -246,7 +307,7 @@ def cmd_get(key):
 
 
 def cmd_validate():
-    errs = validate(load())
+    errs = validate(load(), check_exists=True)
     if errs:
         for e in errs:
             sys.stderr.write("  - %s\n" % e)
@@ -262,7 +323,7 @@ def cmd_set():
         die("stdin 不是合法 JSON: %s" % e, 2)
     if not isinstance(cfg, dict):
         die("顶层必须是对象", 2)
-    errs = validate(cfg)
+    errs = validate(cfg, check_exists=True)
     if errs:
         for e in errs:
             sys.stderr.write("  - %s\n" % e)
@@ -275,19 +336,27 @@ def cmd_init():
     if os.path.exists(CFG):
         sys.stdout.write("exists\n")
         return
-    errs = validate(DEFAULT_CONFIG)
+    cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+    # Backwards compatibility: if legacy haos_fresh.img exists and haos.img does not, select it
+    if not os.path.isfile(cfg["image"]) and os.path.isfile(H + "/haos_fresh.img"):
+        cfg["image"] = H + "/haos_fresh.img"
+        cfg["serial_log"] = H + "/serial_fresh.log"
+    errs = validate(cfg, check_exists=False)
     if errs:
         for e in errs:
             sys.stderr.write("  - %s\n" % e)
         die("内置默认配置未通过校验", 1)
-    save(DEFAULT_CONFIG)
+    save(cfg)
     sys.stdout.write("created\n")
 
 
 def cmd_add_port(proto, host, guest):
     cfg = load()
-    host = int(host)
-    guest = int(guest)
+    try:
+        host = int(host)
+        guest = int(guest)
+    except ValueError:
+        die("端口必须是整数", 2)
     for p in cfg.get("ports", []):
         if p.get("proto") == proto and p.get("host") == host:
             p["guest"] = guest
@@ -296,7 +365,7 @@ def cmd_add_port(proto, host, guest):
     else:
         cfg.setdefault("ports", []).append(
             {"proto": proto, "host": host, "guest": guest, "enabled": True})
-    errs = validate(cfg)
+    errs = validate(cfg, check_exists=True)
     if errs:
         for e in errs:
             sys.stderr.write("  - %s\n" % e)
@@ -307,7 +376,10 @@ def cmd_add_port(proto, host, guest):
 
 def cmd_remove_port(proto, host):
     cfg = load()
-    host = int(host)
+    try:
+        host = int(host)
+    except ValueError:
+        die("端口必须是整数", 2)
     ports = cfg.get("ports", [])
     keep = [p for p in ports if not (p.get("proto") == proto and p.get("host") == host)]
     if len(keep) == len(ports):

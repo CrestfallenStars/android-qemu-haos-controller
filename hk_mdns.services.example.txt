@@ -1,4 +1,5 @@
-# HomeKit bridges on the LAN (phone IP + QEMU hostfwd)
-# type|instance|port|md|id|c#|s#|ff|ci|sf|sh
-_hap._tcp.local.|HASS Bridge EXAMPLE1._hap._tcp.local.|21064|HASS Bridge|AA:BB:CC:DD:EE:FF|50|1|0|2|0|EXAMPLE_TXT_1
-_hap._tcp.local.|HASS Bridge EXAMPLE2._hap._tcp.local.|21065|HASS Bridge EXAMPLE|AA:BB:CC:DD:EE:FF|14|1|0|2|0|EXAMPLE_TXT_2
+# mDNS services advertised on the LAN (phone IP + QEMU hostfwd)
+# HomeKit (11 fields): type|instance|port|md|id|c#|s#|ff|ci|sf|sh
+# Generic  (4 fields): type|instance|port|txt (k=v&k2=v2, percent-encoded)
+_hap._tcp.local.|HASS Bridge Example._hap._tcp.local.|21064|HASS Bridge|00:00:00:00:00:01|1|1|0|2|0|EXAMPLE_HASH
+_home-assistant._tcp.local.|Home Assistant._home-assistant._tcp.local.|8123|location_name=Home
