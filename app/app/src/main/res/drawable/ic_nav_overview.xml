@@ -1,32 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 概览（未选中）：四象限仪表盘，空心线条 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Dashboard 4-tile outline -->
     <path
-        android:strokeColor="#FFFFFF"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#000000"
         android:strokeWidth="1.9"
-        android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M4,3 H9 A1,1 0 0 1 10,4 V11 A1,1 0 0 1 9,12 H4 A1,1 0 0 1 3,11 V4 A1,1 0 0 1 4,3 Z" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M15,3 H20 A1,1 0 0 1 21,4 V7 A1,1 0 0 1 20,8 H15 A1,1 0 0 1 14,7 V4 A1,1 0 0 1 15,3 Z" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M15,12 H20 A1,1 0 0 1 21,13 V20 A1,1 0 0 1 20,21 H15 A1,1 0 0 1 14,20 V13 A1,1 0 0 1 15,12 Z" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M4,16 H9 A1,1 0 0 1 10,17 V20 A1,1 0 0 1 9,21 H4 A1,1 0 0 1 3,20 V17 A1,1 0 0 1 4,16 Z" />
+        android:pathData="M4.5,4.5h6v6h-6zM13.5,4.5h6v6h-6zM4.5,13.5h6v6h-6zM13.5,13.5h6v6h-6z" />
 </vector>

@@ -28,7 +28,7 @@ data class LogDelta(
                     o.optBoolean("truncated", false),
                     o.optString("text", "")
                 )
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             }
         }
@@ -60,6 +60,7 @@ data class Status(
     val swapTotalMb: Int,
     val swapFreeMb: Int,
     val diskFreeMb: Int,
+    val diskMinFreeMb: Int,
     val imageMb: Int,
     val lanIp: String,
     val rounds: Int,
@@ -67,7 +68,8 @@ data class Status(
     val guestUptimeSec: Long,
     val aTry: Int,
     val sshdRunning: Boolean,
-    val serialSize: Long
+    val serialSize: Long,
+    val bootStage: String = "stopped"
 ) {
     companion object {
         fun parse(s: String): Status? {
@@ -81,7 +83,7 @@ data class Status(
                 val sshd = o.getJSONObject("sshd")
                 val logs = o.getJSONObject("logs")
                 val arr = o.getJSONArray("ports")
-                val ports = ArrayList<PortInfo>()
+                val ports = ArrayList<PortInfo>(arr.length())
                 for (i in 0 until arr.length()) {
                     val p = arr.getJSONObject(i)
                     ports.add(
@@ -117,64 +119,137 @@ data class Status(
                     swapTotalMb = sys.optInt("swap_total_mb", 0),
                     swapFreeMb = sys.optInt("swap_free_mb", 0),
                     diskFreeMb = sys.optInt("disk_free_mb", 0),
+                    diskMinFreeMb = sys.optInt("disk_min_free_mb", 1536),
                     imageMb = sys.optInt("image_mb", 0),
                     lanIp = sys.optString("lan_ip", ""),
                     rounds = boot.optInt("rounds", 0),
                     reboots = boot.optInt("reboots", 0),
-                    guestUptimeSec = boot.optLong("guest_uptime_sec", 0),
-                    aTry = boot.optInt("a_try", -1),
+                    guestUptimeSec = boot.optLong("guest_uptime_sec", -1),
+                    aTry = if (boot.isNull("a_try")) -1 else boot.optInt("a_try", -1),
                     sshdRunning = sshd.optBoolean("running", false),
-                    serialSize = logs.optLong("serial_size", 0)
+                    serialSize = logs.optLong("serial_size", 0),
+                    bootStage = boot.optString("stage", if (q.optBoolean("running", false)) "uefi" else "stopped")
                 )
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             }
         }
     }
 
-    private fun dur(sec: Long): String {
-        val h = sec / 3600
-        val m = (sec % 3600) / 60
-        return "${h}h${m}m"
-    }
-
-    fun format(): String {
-        val sb = StringBuilder()
-        sb.append("时间    : ").append(time).append("  (").append(haosctl).append(")\n")
-        if (qemuRunning) {
-            sb.append("QEMU    : 运行中 pid=").append(qemuPid)
-                .append(" 已运行 ").append(dur(elapsedSec))
-                .append(" RSS=").append(rssMb).append("MB")
-                .append(" swap=").append(qemuSwapMb).append("MB")
-                .append(" CPU=").append(cpuPct).append("%\n")
-        } else {
-            sb.append("QEMU    : 已停止\n")
-        }
-        sb.append("HA UI   : HTTP ").append(uiHttp).append(" (端口 ").append(uiPort).append(")\n")
-        sb.append("端口    : [").append(portsSource).append("]\n")
-        for (p in ports) {
-            sb.append("          ").append(p.proto).append(' ').append(p.host)
-                .append(" -> ").append(p.guest)
-                .append(if (p.listening) "  可达" else "  未监听").append('\n')
-        }
-        sb.append("mDNS    : ").append(if (mdnsRunning) "运行中 pid=$mdnsPid" else "已停止")
-            .append(" 服务数=").append(mdnsServices).append(" (").append(mdnsSource).append(")\n")
-        sb.append("内存    : 可用 ").append(memAvailMb).append("MB  swap ")
-            .append(swapFreeMb).append('/').append(swapTotalMb).append("MB\n")
-        sb.append("磁盘    : 剩余 ").append(diskFreeMb).append("MB  镜像 ").append(imageMb).append("MB\n")
-        sb.append("启动    : rounds=").append(rounds).append(" reboots=").append(reboots)
-            .append(" A_TRY=").append(if (aTry < 0) "n/a" else aTry.toString()).append('\n')
-        sb.append("网络    : ").append(lanIp).append("  sshd=")
-            .append(if (sshdRunning) "运行" else "停止").append('\n')
-        sb.append("串口日志: ").append(serialSize).append(" 字节\n")
-        if (diskFreeMb < 1536) {
-            sb.append("\n!! 磁盘剩余不足 1536MB，禁止启动\n")
-        }
-        return sb.toString()
-    }
-
     fun summary(): String {
         if (!qemuRunning) return "已停止"
         return "运行中 · UI $uiHttp · pid $qemuPid"
+    }
+}
+
+/** Single preflight check item from `haosctl install preflight --json`. */
+data class InstallCheck(
+    val id: String,
+    val title: String,
+    val status: String, // pass | warn | fail
+    val detail: String,
+    val fixHint: String
+)
+
+/** Parsed `haosctl install preflight --json`. */
+data class InstallPreflight(
+    val ok: Boolean,
+    val ready: Boolean,
+    val existingInstall: Boolean,
+    val existingImageMb: Int,
+    val mode: TransportMode,
+    val recommendedMemMb: Int,
+    val recommendedSwapMb: Int,
+    val checks: List<InstallCheck>
+) {
+    companion object {
+        fun parse(s: String): InstallPreflight? = try {
+            val o = JSONObject(s)
+            val detail = o.optJSONObject("existing_detail") ?: JSONObject()
+            val rec = o.optJSONObject("recommended") ?: JSONObject()
+            val arr = o.optJSONArray("checks")
+            val list = ArrayList<InstallCheck>(arr?.length() ?: 0)
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val c = arr.optJSONObject(i) ?: continue
+                    list.add(
+                        InstallCheck(
+                            id = c.optString("id", ""),
+                            title = c.optString("title", ""),
+                            status = c.optString("status", "warn"),
+                            detail = c.optString("detail", ""),
+                            fixHint = c.optString("fix_hint", "")
+                        )
+                    )
+                }
+            }
+            InstallPreflight(
+                ok = o.optBoolean("ok", false),
+                ready = o.optBoolean("ready", false),
+                existingInstall = o.optBoolean("existing_install", false),
+                existingImageMb = detail.optInt("image_mb", 0),
+                mode = TransportMode.parse(o.optString("mode", "")),
+                recommendedMemMb = rec.optInt("memory_mb", 2048),
+                recommendedSwapMb = rec.optInt("swap_mb", 0),
+                checks = list
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+/** Single stage entry from `haosctl install status --json`. */
+data class InstallStage(
+    val id: String,
+    val status: String, // pending | running | done | warn | skipped | failed | cancelled
+    val progressPct: Int,
+    val message: String
+)
+
+/** Parsed `haosctl install status --json`. */
+data class InstallStatus(
+    val ok: Boolean,
+    val state: String, // idle | running | done | failed | cancelled
+    val jobId: String,
+    val currentStage: String,
+    val stages: List<InstallStage>,
+    val bytesDone: Long,
+    val bytesTotal: Long,
+    val error: String,
+    val logSize: Long
+) {
+    companion object {
+        fun parse(s: String): InstallStatus? = try {
+            val o = JSONObject(s)
+            val arr = o.optJSONArray("stages")
+            val list = ArrayList<InstallStage>(arr?.length() ?: 0)
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val st = arr.optJSONObject(i) ?: continue
+                    list.add(
+                        InstallStage(
+                            id = st.optString("id", ""),
+                            status = st.optString("status", "pending"),
+                            progressPct = st.optInt("progress_pct", 0),
+                            message = st.optString("message", "")
+                        )
+                    )
+                }
+            }
+            InstallStatus(
+                ok = o.optBoolean("ok", false),
+                state = o.optString("state", "idle"),
+                jobId = o.optString("job_id", ""),
+                currentStage = o.optString("current_stage", ""),
+                stages = list,
+                bytesDone = o.optLong("bytes_done", 0L),
+                bytesTotal = o.optLong("bytes_total", 0L),
+                error = o.optString("error", ""),
+                logSize = o.optLong("log_size", 0L)
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 }

@@ -15,28 +15,45 @@ object StatusPhase {
     fun of(st: Status?, error: String? = null, uiFailStreak: Int = 0): View {
         if (st == null) {
             return if (error == null) {
-                View("读取中…", Tone.IDLE, "", "正在读取 QEMU 状态…")
+                View("同步中", Tone.IDLE, "", "正在读取 QEMU 状态…")
             } else {
-                View("离线", Tone.WARN, "", error)
+                View("连接异常", Tone.WARN, "", error)
             }
         }
         if (!st.qemuRunning) {
-            return View("已停止", Tone.IDLE, "", "QEMU 未运行，点击下方「启动」")
+            val hint = error ?: "QEMU 未运行，点击下方「启动」拉起 HAOS"
+            return View("已停止", if (error != null) Tone.WARN else Tone.IDLE, "", hint)
         }
-        // 用 guest 自身的内核时间戳，而不是 QEMU 进程 etime：
-        // guest 重启（system_reset / reboot）后会归零。
-        val up = if (st.guestUptimeSec > 0) fmt(st.guestUptimeSec) else ""
-        return when {
+
+        // Prefer guest kernel uptime when available (> 0); fall back to QEMU elapsed_sec if log scrolled past kernel timestamps (-1)
+        val effectiveUp = when {
+            st.guestUptimeSec > 0 -> st.guestUptimeSec
+            st.elapsedSec > 0 -> st.elapsedSec
+            else -> 0L
+        }
+        val up = if (effectiveUp > 0) fmt(effectiveUp) else ""
+
+        // Boot grace period applies only when we actually know uptime is < 30 min (not when unknown -1 on long-running guest)
+        val inBootWindow = (st.guestUptimeSec in 0 until 30 * 60) ||
+            (st.guestUptimeSec < 0 && st.elapsedSec in 1 until 30 * 60)
+
+        val base = when {
             st.uiHttp in 200..399 ->
                 View("运行中", Tone.OK, up, "")
-            st.uiHttp == 0 && st.guestUptimeSec < 30 * 60 ->
-                View("启动中", Tone.INFO, up, "HAOS 已启动，HA 网页尚未就绪（TCG 下通常需要 10–20 分钟）")
+            st.uiHttp == 0 && inBootWindow ->
+                View("启动中", Tone.INFO, up, "HAOS 已启动，等待 HA 网页就绪（TCG 模拟通常需要 10–20 分钟）")
             st.uiHttp == 0 && uiFailStreak < 3 ->
-                View("运行中", Tone.OK, up, "HA 网页检查超时，正在重试（单次超时不代表故障）")
+                View("运行中", Tone.OK, up, "HA 网页响应超时，正在重试（单次超时不代表故障）")
             st.uiHttp == 0 ->
-                View("UI 未响应", Tone.WARN, up, "HAOS 在运行，但 HA 网页连续多次检查都没有响应")
+                View("UI 无响应", Tone.WARN, up, "HAOS 进程在运行，但网页连续多次检查无响应")
             else ->
-                View("异常", Tone.WARN, up, "HA 网页返回 HTTP ${st.uiHttp}，可到「日志」页查看原因")
+                View("异常", Tone.WARN, up, "HA 网页返回 HTTP ${st.uiHttp}，请查看日志排查")
+        }
+
+        return if (error != null) {
+            base.copy(tone = Tone.WARN, hint = "$error（以下为上次缓存状态）")
+        } else {
+            base
         }
     }
 
@@ -45,6 +62,8 @@ object StatusPhase {
         val m = sec / 60
         if (m < 60) return "${m} 分钟"
         val h = m / 60
-        return "${h} 小时 ${m % 60} 分"
+        if (h < 24) return "${h} 小时 ${m % 60} 分"
+        val d = h / 24
+        return "${d} 天 ${h % 24} 小时"
     }
 }

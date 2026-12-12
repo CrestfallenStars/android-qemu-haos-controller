@@ -11,9 +11,9 @@
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingStart="12dp"
-        android:paddingEnd="16dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="12dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
         android:background="@color/surface">
 
         <ImageButton
@@ -27,16 +27,14 @@
             android:src="@drawable/ic_arrow_back" />
 
         <TextView
+            style="@style/PageTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="10dp"
-            android:text="端口转发"
-            android:textSize="18sp"
-            android:fontFamily="@font/app_font_700"
-            android:textColor="@color/text_primary" />
+            android:text="端口转发" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnEdit"
             style="@style/LinkButton"
             android:layout_width="wrap_content"
@@ -63,34 +61,33 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="宿主端口是手机侧监听的端口；guest 端口是 HAOS 内服务的端口。QEMU 启动时按此表建立转发，运行中修改需重启 QEMU 才生效。"
+                android:text="宿主端口为手机侧监听端口，guest 端口为 HAOS 内部服务端口。保存到 app.config.json 后需重启 HAOS（重建 QEMU）生效。"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary" />
 
             <TextView
                 android:id="@+id/tvPortsSummary"
+                style="@style/CardValueStrong"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:textSize="13sp"
-                android:textColor="@color/text_primary"
+                android:layout_marginTop="10dp"
                 android:text="读取中…" />
 
             <LinearLayout
                 android:id="@+id/llPorts"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
                 android:orientation="vertical" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAddPort"
-                style="@style/SoftButton"
+                style="@style/TonalAccentButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:visibility="gone"
-                android:text="添加端口" />
+                android:text="+ 添加端口转发" />
 
             <TextView
                 android:id="@+id/tvMsg"
@@ -108,11 +105,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:padding="16dp"
-        android:background="@color/surface"
+        android:padding="14dp"
+        android:background="@drawable/bg_bottom_nav"
         android:visibility="gone">
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCancel"
             style="@style/SoftButton"
             android:layout_width="0dp"
@@ -120,13 +117,13 @@
             android:layout_weight="1"
             android:text="取消" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSave"
             style="@style/PrimaryButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="10dp"
             android:text="保存到配置" />
     </LinearLayout>
 </LinearLayout>

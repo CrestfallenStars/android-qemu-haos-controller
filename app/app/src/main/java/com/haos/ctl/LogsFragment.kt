@@ -1,27 +1,41 @@
 package com.haos.ctl
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.view.ViewTreeObserver
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import com.google.android.material.button.MaterialButton
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Logs with incremental tailing: the first load (or "重新加载") pulls a baseline
- * of N lines, then every refresh only fetches bytes appended since the last offset.
- *
- * 控制区改成三行单列设置行（点行弹选择框），把高度让给日志面板；面板还能「全屏」。
+ * Incremental log viewer with:
+ * - Zero-delta short-circuit & OnPreDrawListener scroll anchoring (never jumps to top)
+ * - Synchronized ValueAnimator accordion & fullscreen transitions (zero button clipping/gaps)
+ * - Unified dark corner icon buttons for fullscreen & scroll-to-latest
+ * - Local-only "清空" that preserves byte offset without touching host log files
+ * - Off-main-thread syntax highlighting via [Actions.compute]
+ * - Safe FileProvider sharing (avoids Binder TransactionTooLargeException)
  */
 class LogsFragment : Fragment() {
 
@@ -31,15 +45,16 @@ class LogsFragment : Fragment() {
     private lateinit var tvLinesValue: TextView
     private lateinit var tvAutoValue: TextView
     private lateinit var tvConfigSummary: TextView
-    private lateinit var ivSettingsChevron: android.widget.ImageView
+    private lateinit var ivSettingsChevron: ImageView
     private lateinit var llSettingRows: View
-    private lateinit var llLogControls: View
+    private lateinit var llLogControls: ViewGroup
     private lateinit var tvLog: TextView
     private lateinit var tvLogInfo: TextView
-    private lateinit var btnRefresh: Button
-    private lateinit var btnReload: Button
-    private lateinit var btnFullscreen: Button
-    private lateinit var btnJumpLatest: Button
+    private lateinit var btnRefresh: MaterialButton
+    private lateinit var btnReload: MaterialButton
+    private lateinit var btnClear: MaterialButton
+    private lateinit var btnFullscreen: ImageButton
+    private lateinit var btnJumpLatest: ImageButton
     private lateinit var svLog: ScrollView
 
     private val sources = listOf("串口日志", "mDNS 日志")
@@ -61,20 +76,25 @@ class LogsFragment : Fragment() {
 
     private val autoHandler = Handler(Looper.getMainLooper())
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-    private val buffer = StringBuilder()
+    private val logBuf = LogViewBuffer()
 
     private lateinit var palette: LogHighlight.Palette
 
-    private var offset = -1L
     private var generation = 0
+    private var highlightGen = 0
     private var loading = false
-    private var trimmed = false
     private var programmaticScroll = false
+    private var userTouchingScroll = false
     private var following = true
     private var fullscreen = false
+    private var fullscreenAnimating = false
+    private var controlsExpandedHeight = 0
+    private var controlsAnimator: ValueAnimator? = null
+    private var settingsAnimator: ValueAnimator? = null
     private var settingsExpanded = false
+    private var jumpBtnVisible = false
+    private var pendingPreDraw: ViewTreeObserver.OnPreDrawListener? = null
 
-    private var lastDelta = 0
     private var lastAt = ""
 
     private val autoTick = object : Runnable {
@@ -89,6 +109,7 @@ class LogsFragment : Fragment() {
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
     ): View = inflater.inflate(R.layout.fragment_logs, container, false)
 
+    @SuppressLint("ClickableViewAccessibility")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         tvSourceValue = view.findViewById(R.id.tvSourceValue)
         tvLinesValue = view.findViewById(R.id.tvLinesValue)
@@ -101,9 +122,12 @@ class LogsFragment : Fragment() {
         tvLogInfo = view.findViewById(R.id.tvLogInfo)
         btnRefresh = view.findViewById(R.id.btnRefresh)
         btnReload = view.findViewById(R.id.btnReload)
+        btnClear = view.findViewById(R.id.btnClear)
         btnFullscreen = view.findViewById(R.id.btnFullscreen)
         btnJumpLatest = view.findViewById(R.id.btnJumpLatest)
         svLog = view.findViewById(R.id.svLog)
+
+        TypographyApplier.markMonospace(tvLog)
 
         palette = LogHighlight.Palette(
             timestamp = ContextCompat.getColor(requireContext(), R.color.log_ts),
@@ -114,9 +138,7 @@ class LogsFragment : Fragment() {
             http = ContextCompat.getColor(requireContext(), R.color.log_http)
         )
 
-        offset = -1
-        buffer.setLength(0)
-        trimmed = false
+        logBuf.prepareReload()
         generation++
 
         bindRows(view)
@@ -125,19 +147,26 @@ class LogsFragment : Fragment() {
             following = true
             scrollToBottom()
         }
+        svLog.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> userTouchingScroll = true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> userTouchingScroll = false
+            }
+            false
+        }
         svLog.setOnScrollChangeListener { _, _, _, _, _ ->
-            // 默认逻辑：上滑暂停跟随，滚到底部自动恢复；程序滚动不算用户操作。
-            if (!programmaticScroll) {
+            if (!programmaticScroll && !fullscreenAnimating) {
                 following = atBottom()
             }
-            updateJumpButton()
+            if (!fullscreenAnimating) updateJumpButton()
         }
         btnRefresh.setOnClickListener { load() }
         btnReload.setOnClickListener { reloadAll() }
-        view.findViewById<Button>(R.id.btnShare).setOnClickListener { share() }
-        view.findViewById<Button>(R.id.btnHelp).setOnClickListener { showHelp() }
+        btnClear.setOnClickListener { clearLocalView() }
+        view.findViewById<View>(R.id.btnShare).setOnClickListener { share() }
+        view.findViewById<View>(R.id.btnHelp).setOnClickListener { showHelp() }
         btnFullscreen.setOnClickListener { toggleFullscreen() }
-        btnFullscreen.text = "全屏"
+        updateFullscreenIcon()
 
         load()
     }
@@ -156,7 +185,7 @@ class LogsFragment : Fragment() {
         super.onHiddenChanged(hidden)
         if (hidden) {
             stopAuto()
-            if (fullscreen) toggleFullscreen()
+            if (fullscreen) exitFullscreenImmediately()
         } else {
             startAuto()
         }
@@ -164,7 +193,14 @@ class LogsFragment : Fragment() {
 
     override fun onDestroyView() {
         stopAuto()
+        autoHandler.removeCallbacksAndMessages(null)
+        clearPendingPreDraw()
+        settingsAnimator?.cancel()
+        settingsAnimator = null
+        controlsAnimator?.cancel()
+        controlsAnimator = null
         generation++
+        highlightGen++
         if (fullscreen) {
             fullscreen = false
             (activity as? FullscreenHost)?.setChromeVisible(true)
@@ -172,7 +208,7 @@ class LogsFragment : Fragment() {
         super.onDestroyView()
     }
 
-    // ---------------- 设置行 ----------------
+    // ---------------- Settings Accordion (ValueAnimator) ----------------
 
     private fun bindRows(view: View) {
         view.findViewById<View>(R.id.rowSource).setOnClickListener {
@@ -186,11 +222,7 @@ class LogsFragment : Fragment() {
             }
         }
         view.findViewById<View>(R.id.rowLines).setOnClickListener {
-            pick(
-                "初始行数",
-                lineLabels.mapIndexed { i, l -> Choice(l, i) },
-                linesIndex
-            ) { idx ->
+            pick("初始行数", lineLabels.mapIndexed { i, l -> Choice(l, i) }, linesIndex) { idx ->
                 if (idx != linesIndex) {
                     linesIndex = idx
                     tvLinesValue.text = lineLabels[idx]
@@ -212,19 +244,98 @@ class LogsFragment : Fragment() {
         tvLinesValue.text = lineLabels[linesIndex]
         tvAutoValue.text = autoChoices[autoIndex].label
         view.findViewById<View>(R.id.rowSettingsHeader).setOnClickListener { toggleSettings() }
-        applySettingsExpanded()
+        applySettingsExpanded(animate = false)
     }
 
-    /** 设置行默认收起：一行摘要 + 三个动作按钮，把高度让给日志。 */
     private fun toggleSettings() {
         settingsExpanded = !settingsExpanded
-        applySettingsExpanded()
+        applySettingsExpanded(animate = true)
     }
 
-    private fun applySettingsExpanded() {
-        llSettingRows.visibility = if (settingsExpanded) View.VISIBLE else View.GONE
-        ivSettingsChevron.rotation = if (settingsExpanded) 90f else 0f
+    private fun measureSettingRowsHeight(): Int {
+        val availWidth = (llLogControls.width - llLogControls.paddingStart - llLogControls.paddingEnd)
+            .takeIf { it > 0 }
+            ?: (resources.displayMetrics.widthPixels - dp(56))
+        val wSpec = View.MeasureSpec.makeMeasureSpec(availWidth.coerceAtLeast(0), View.MeasureSpec.EXACTLY)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        llSettingRows.measure(wSpec, hSpec)
+        return llSettingRows.measuredHeight
+    }
+
+    private fun applySettingsExpanded(animate: Boolean) {
+        settingsAnimator?.cancel()
+        settingsAnimator = null
+        ivSettingsChevron.animate().cancel()
         updateConfigSummary()
+
+        if (!animate) {
+            llSettingRows.visibility = if (settingsExpanded) View.VISIBLE else View.GONE
+            llSettingRows.alpha = 1f
+            llSettingRows.layoutParams = llSettingRows.layoutParams.apply {
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            ivSettingsChevron.rotation = if (settingsExpanded) 90f else 0f
+            return
+        }
+
+        val fullH = measureSettingRowsHeight().coerceAtLeast(1)
+        val startH = if (llSettingRows.visibility == View.VISIBLE) llSettingRows.height else 0
+        val endH = if (settingsExpanded) fullH else 0
+
+        if (settingsExpanded && llSettingRows.visibility != View.VISIBLE) {
+            llSettingRows.layoutParams = llSettingRows.layoutParams.apply { height = 0 }
+            llSettingRows.alpha = 0f
+            llSettingRows.visibility = View.VISIBLE
+        }
+
+        ivSettingsChevron.animate()
+            .rotation(if (settingsExpanded) 90f else 0f)
+            .setDuration(ANIM_MS)
+            .setInterpolator(FastOutSlowInInterpolator())
+            .start()
+
+        if (startH == endH) {
+            finishAccordionState()
+            return
+        }
+
+        val targetExpanded = settingsExpanded
+        settingsAnimator = ValueAnimator.ofInt(startH, endH).apply {
+            duration = ANIM_MS
+            interpolator = FastOutSlowInInterpolator()
+            var cancelled = false
+            addUpdateListener { anim ->
+                if (!isAdded || view == null) return@addUpdateListener
+                val h = anim.animatedValue as Int
+                llSettingRows.layoutParams = llSettingRows.layoutParams.apply { height = h }
+                llSettingRows.alpha = (h.toFloat() / fullH.toFloat()).coerceIn(0f, 1f)
+                llSettingRows.requestLayout()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled || !isAdded || view == null) return
+                    if (settingsExpanded == targetExpanded) {
+                        finishAccordionState()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun finishAccordionState() {
+        if (!settingsExpanded) {
+            llSettingRows.visibility = View.GONE
+        }
+        llSettingRows.alpha = 1f
+        llSettingRows.layoutParams = llSettingRows.layoutParams.apply {
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        llSettingRows.requestLayout()
     }
 
     private fun updateConfigSummary() {
@@ -234,7 +345,7 @@ class LogsFragment : Fragment() {
 
     private fun pick(title: String, choices: List<Choice>, checkedIndex: Int, onPick: (Int) -> Unit) {
         val labels = choices.map { it.label }.toTypedArray()
-        AlertDialog.Builder(requireContext())
+        alertDialogBuilder()
             .setTitle(title)
             .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
                 dialog.dismiss()
@@ -245,7 +356,6 @@ class LogsFragment : Fragment() {
     }
 
     private fun autoMs(): Int = autoChoices.getOrElse(autoIndex) { autoChoices[0] }.value
-
     private fun autoEnabled(): Boolean = autoMs() > 0 && isAdded && !isHidden
 
     private fun startAuto() {
@@ -255,30 +365,133 @@ class LogsFragment : Fragment() {
     }
 
     private fun stopAuto() = autoHandler.removeCallbacks(autoTick)
-
     private fun lineCount(): Int = lineValues.getOrElse(linesIndex) { 200 }
 
-    // ---------------- 全屏 ----------------
+    // ---------------- Synchronized Fullscreen Transition ----------------
 
-    private fun toggleFullscreen() {
-        fullscreen = !fullscreen
-        llLogControls.visibility = if (fullscreen) View.GONE else View.VISIBLE
-        btnFullscreen.text = if (fullscreen) "退出全屏" else "全屏"
-        (activity as? FullscreenHost)?.setChromeVisible(!fullscreen)
-        // 面板保持圆角卡片形状，只是拿到更多高度
-        tvLog.postDelayed({ if (isAdded) updateJumpButton() }, 60)
+    private fun updateFullscreenIcon() {
+        btnFullscreen.setImageResource(
+            if (fullscreen) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen_enter
+        )
+        btnFullscreen.contentDescription = if (fullscreen) "退出全屏" else "全屏"
     }
 
-    // ---------------- 读取 ----------------
+    private fun exitFullscreenImmediately() {
+        controlsAnimator?.cancel()
+        controlsAnimator = null
+        fullscreen = false
+        fullscreenAnimating = false
+        llLogControls.visibility = View.VISIBLE
+        llLogControls.alpha = 1f
+        llLogControls.layoutParams = llLogControls.layoutParams.apply {
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        updateFullscreenIcon()
+        (activity as? FullscreenHost)?.setChromeVisible(true)
+    }
 
-    /** Reset to a fresh baseline (also invalidates any in-flight read). */
+    private fun toggleFullscreen() {
+        val enter = !fullscreen
+        fullscreen = enter
+        updateFullscreenIcon()
+        (activity as? FullscreenHost)?.setChromeVisible(!enter)
+
+        controlsAnimator?.cancel()
+        controlsAnimator = null
+        fullscreenAnimating = true
+
+        val startH = if (llLogControls.visibility == View.VISIBLE) llLogControls.height else 0
+        val targetH: Int
+        if (enter) {
+            if (startH > 0) controlsExpandedHeight = startH
+            targetH = 0
+        } else {
+            llLogControls.visibility = View.VISIBLE
+            val parentW = ((llLogControls.parent as? View)?.let { it.width - it.paddingStart - it.paddingEnd }
+                ?.takeIf { it > 0 }) ?: (resources.displayMetrics.widthPixels - dp(28))
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(parentW, View.MeasureSpec.EXACTLY)
+            llLogControls.measure(widthSpec, View.MeasureSpec.UNSPECIFIED)
+            targetH = llLogControls.measuredHeight.coerceAtLeast(controlsExpandedHeight)
+            if (startH == 0) {
+                llLogControls.alpha = 0f
+                llLogControls.layoutParams = llLogControls.layoutParams.apply { height = 0 }
+            }
+        }
+
+        val denom = maxOf(startH, targetH, 1).toFloat()
+        if (startH == targetH) {
+            finishFullscreenState(enter)
+            return
+        }
+
+        controlsAnimator = ValueAnimator.ofInt(startH, targetH).apply {
+            duration = ANIM_MS
+            interpolator = FastOutSlowInInterpolator()
+            var cancelled = false
+            addUpdateListener { anim ->
+                if (!isAdded || view == null) return@addUpdateListener
+                val h = anim.animatedValue as Int
+                llLogControls.layoutParams = llLogControls.layoutParams.apply { height = h }
+                llLogControls.alpha = (h.toFloat() / denom).coerceIn(0f, 1f)
+                llLogControls.requestLayout()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled || !isAdded || view == null) return
+                    finishFullscreenState(enter)
+                }
+            })
+            start()
+        }
+    }
+
+    private fun finishFullscreenState(enter: Boolean) {
+        if (enter) {
+            llLogControls.visibility = View.GONE
+        }
+        llLogControls.layoutParams = llLogControls.layoutParams.apply {
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        llLogControls.alpha = 1f
+        llLogControls.requestLayout()
+        fullscreenAnimating = false
+        if (following) scrollToBottom() else updateJumpButton()
+    }
+
+    // ---------------- Log Loading & Local Clear ----------------
+
+    /** Clears only App-side display & buffer; keeps byte offset intact and never touches host files. */
+    private fun clearLocalView() {
+        generation++
+        highlightGen++
+        loading = false
+        btnRefresh.isEnabled = true
+        btnReload.isEnabled = true
+        logBuf.clearLocalView()
+        following = true
+        lastAt = timeFmt.format(Date())
+        clearPendingPreDraw()
+        programmaticScroll = true
+        tvLog.setText(LogViewBuffer.CLEARED_PLACEHOLDER, TextView.BufferType.EDITABLE)
+        svLog.scrollTo(0, 0)
+        programmaticScroll = false
+        setJumpButtonShown(false, animate = true)
+        tvLogInfo.text = "已清空本地视图 · 0 字符 · $lastAt"
+    }
+
+    /** Reset to a fresh baseline and load immediately (even when auto-refresh is enabled). */
     private fun reloadAll() {
         generation++
+        highlightGen++
         loading = false
-        offset = -1
-        buffer.setLength(0)
-        trimmed = false
-        if (autoMs() > 0) startAuto() else load()
+        logBuf.prepareReload()
+        following = true
+        load()
+        if (autoMs() > 0) startAuto()
     }
 
     private fun load() {
@@ -287,7 +500,7 @@ class LogsFragment : Fragment() {
         val which = sourceKeys.getOrElse(sourceIndex) { "serial" }
         val sourceLabel = sources.getOrElse(sourceIndex) { which }
         val baselineLines = lineCount()
-        val useOffset = offset
+        val useOffset = logBuf.offset
         loading = true
         btnRefresh.isEnabled = false
         btnReload.isEnabled = false
@@ -297,7 +510,7 @@ class LogsFragment : Fragment() {
         Actions.read(label, { HaosCtl.logTail(which, useOffset, baselineLines) }) { r ->
             if (gen != generation) return@read
             loading = false
-            if (!isAdded) return@read
+            if (!isAdded || view == null) return@read
             btnRefresh.isEnabled = true
             btnReload.isEnabled = true
 
@@ -307,114 +520,252 @@ class LogsFragment : Fragment() {
                 return@read
             }
 
-            offset = d.offset
             lastAt = timeFmt.format(Date())
-            lastDelta = 0
-            if (d.reset || useOffset < 0) {
-                buffer.setLength(0)
-                buffer.append(d.text)
-                trimmed = false
-            } else {
-                lastDelta = d.text.length
-                if (d.text.isNotEmpty()) {
-                    buffer.append(d.text)
-                    if (buffer.length > MAX_CHARS) {
-                        buffer.delete(0, buffer.length - MAX_CHARS)
-                        trimmed = true
-                    }
+            val update = logBuf.applyDelta(d, useOffset)
+            when (update) {
+                LogViewBuffer.Update.Noop -> {
+                    // Zero-delta short-circuit: never touch tvLog.text so scroll/selection stays untouched
+                    renderInfo(sourceLabel, baselineLines)
+                }
+                is LogViewBuffer.Update.Append -> {
+                    appendLogAsync(update.deltaText)
+                    renderInfo(sourceLabel, baselineLines)
+                }
+                is LogViewBuffer.Update.Replace -> {
+                    replaceLogAsync(update)
+                    renderInfo(sourceLabel, baselineLines)
                 }
             }
-            renderLog()
-            renderInfo(sourceLabel, baselineLines)
         }
     }
 
-    private fun renderLog() {
-        val oldY = svLog.scrollY
-        val follow = following
-        val prefix = if (trimmed) "…（较早日志已截断）\n" else ""
-        programmaticScroll = true
-        tvLog.text = LogHighlight.build(prefix + buffer.toString().ifBlank { "（空）" }, palette)
-        tvLog.postDelayed(outer@{
-            if (!isAdded || view == null) return@outer
-            if (follow) {
-                svLog.fullScroll(View.FOCUS_DOWN)
-            } else {
-                svLog.scrollTo(0, oldY.coerceAtMost(maxScroll()))
+    /** Highlights only newly appended chunk and appends to Editable buffer without resetting scroll/selection. */
+    private fun appendLogAsync(deltaText: String) {
+        val hGen = ++highlightGen
+        val pal = palette
+        Actions.compute({ LogHighlight.build(deltaText, pal) }) { highlightedDelta ->
+            if (!isAdded || view == null || hGen != highlightGen) return@compute
+            val follow = following
+            val liveY = svLog.scrollY
+            applyTextPreservingScroll(follow = follow, targetScrollY = liveY) {
+                tvLog.append(highlightedDelta)
             }
-            tvLog.postDelayed(inner@{
-                if (!isAdded || view == null) return@inner
-                updateJumpButton()
-                programmaticScroll = false
-            }, 120)
-        }, 80)
+        }
+    }
+
+    /** Highlights full text off-main-thread and restores scrollY (with head-truncation compensation) in OnPreDraw. */
+    private fun replaceLogAsync(update: LogViewBuffer.Update.Replace) {
+        val hGen = ++highlightGen
+        val pal = palette
+        Actions.compute({ LogHighlight.build(update.rawText, pal) }) { highlighted ->
+            if (!isAdded || view == null || hGen != highlightGen) return@compute
+            val follow = following
+            val liveY = svLog.scrollY
+            val removedPx = estimateRemovedHeadPx(
+                removedHeadChars = update.removedHeadChars,
+                prevPrefixLen = update.prevPrefixLen,
+                newlyTrimmed = update.newlyTrimmed
+            )
+            val targetY = (liveY - removedPx).coerceAtLeast(0)
+            applyTextPreservingScroll(follow = follow, targetScrollY = targetY) {
+                tvLog.setText(highlighted, TextView.BufferType.EDITABLE)
+            }
+        }
+    }
+
+    private fun estimateRemovedHeadPx(
+        removedHeadChars: Int,
+        prevPrefixLen: Int,
+        newlyTrimmed: Boolean
+    ): Int {
+        if (removedHeadChars <= 0) return 0
+        val layout = tvLog.layout ?: return 0
+        val totalLen = tvLog.length()
+        if (totalLen <= 0) return 0
+        val endOffset = (prevPrefixLen + removedHeadChars).coerceIn(0, totalLen)
+        val endLine = layout.getLineForOffset(endOffset)
+        val removedTopPx = layout.getLineTop(endLine)
+        // If the single-line truncation banner is newly added at line 0, account for its height
+        val bannerPx = if (newlyTrimmed && layout.lineCount > 0) layout.getLineBottom(0) - layout.getLineTop(0) else 0
+        return (removedTopPx - bannerPx).coerceAtLeast(0)
+    }
+
+    /**
+     * Mutates [tvLog] while blocking descendant focus requests (preventing selectable TextView's
+     * bringPointIntoView(0) scroll jump) and synchronously restores scroll in OnPreDraw before draw.
+     */
+    private fun applyTextPreservingScroll(
+        follow: Boolean,
+        targetScrollY: Int,
+        mutateText: () -> Unit
+    ) {
+        clearPendingPreDraw()
+        programmaticScroll = true
+        val prevFocusability = svLog.descendantFocusability
+        svLog.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        if (tvLog.hasFocus()) tvLog.clearFocus()
+
+        mutateText()
+
+        val vto = svLog.viewTreeObserver
+        if (!vto.isAlive) {
+            svLog.descendantFocusability = prevFocusability
+            programmaticScroll = false
+            return
+        }
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                clearPendingPreDraw()
+                if (isAdded && view != null) {
+                    if (!userTouchingScroll) {
+                        val destY = if (follow) maxScroll() else targetScrollY.coerceAtMost(maxScroll())
+                        svLog.scrollTo(0, destY)
+                    }
+                    svLog.descendantFocusability = prevFocusability
+                    programmaticScroll = false
+                    updateJumpButton()
+                }
+                return true
+            }
+        }
+        pendingPreDraw = listener
+        vto.addOnPreDrawListener(listener)
+    }
+
+    private fun clearPendingPreDraw() {
+        val old = pendingPreDraw ?: return
+        pendingPreDraw = null
+        if (::svLog.isInitialized && svLog.viewTreeObserver.isAlive) {
+            svLog.viewTreeObserver.removeOnPreDrawListener(old)
+        }
     }
 
     private fun scrollToBottom() {
         if (!isAdded || view == null) return
         programmaticScroll = true
-        tvLog.postDelayed(outer@{
-            if (!isAdded || view == null) return@outer
-            svLog.fullScroll(View.FOCUS_DOWN)
-            tvLog.postDelayed(inner@{
-                if (!isAdded || view == null) return@inner
-                updateJumpButton()
-                programmaticScroll = false
-            }, 120)
-        }, 60)
+        svLog.post {
+            if (!isAdded || view == null) return@post
+            svLog.scrollTo(0, maxScroll())
+            programmaticScroll = false
+            updateJumpButton()
+        }
     }
 
     private fun atBottom(): Boolean {
         if (!isAdded || view == null) return true
-        return svLog.scrollY + svLog.height >= tvLog.height - dp(16)
+        val contentH = tvLog.height + svLog.paddingTop + svLog.paddingBottom
+        return svLog.scrollY + svLog.height >= contentH - dp(16)
     }
 
-    private fun maxScroll(): Int = (tvLog.height - svLog.height).coerceAtLeast(0)
+    private fun maxScroll(): Int {
+        val contentH = tvLog.height + svLog.paddingTop + svLog.paddingBottom
+        return (contentH - svLog.height).coerceAtLeast(0)
+    }
 
     private fun updateJumpButton() {
         if (!isAdded || view == null) return
-        val canScroll = tvLog.height > svLog.height
-        btnJumpLatest.visibility = if (canScroll && !following) View.VISIBLE else View.GONE
+        val canScroll = maxScroll() > dp(8)
+        setJumpButtonShown(canScroll && !following, animate = true)
+    }
+
+    private fun setJumpButtonShown(show: Boolean, animate: Boolean) {
+        if (show == jumpBtnVisible && (show == (btnJumpLatest.visibility == View.VISIBLE))) return
+        jumpBtnVisible = show
+        btnJumpLatest.animate().cancel()
+        if (!animate) {
+            btnJumpLatest.alpha = if (show) 1f else 0f
+            btnJumpLatest.visibility = if (show) View.VISIBLE else View.GONE
+            return
+        }
+        if (show) {
+            if (btnJumpLatest.visibility != View.VISIBLE) {
+                btnJumpLatest.alpha = 0f
+                btnJumpLatest.visibility = View.VISIBLE
+            }
+            btnJumpLatest.animate()
+                .alpha(1f)
+                .setDuration(150L)
+                .setListener(null)
+                .start()
+        } else {
+            if (btnJumpLatest.visibility != View.VISIBLE) return
+            btnJumpLatest.animate()
+                .alpha(0f)
+                .setDuration(150L)
+                .setListener(object : AnimatorListenerAdapter() {
+                    private var cancelled = false
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (!cancelled && !jumpBtnVisible) {
+                            btnJumpLatest.visibility = View.GONE
+                            btnJumpLatest.alpha = 1f
+                        }
+                    }
+                })
+                .start()
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun renderInfo(sourceLabel: String = sources.getOrElse(sourceIndex) { "串口日志" },
-                           baselineLines: Int = lineCount()) {
+    private fun renderInfo(
+        sourceLabel: String = sources.getOrElse(sourceIndex) { "串口日志" },
+        baselineLines: Int = lineCount()
+    ) {
         if (lastAt.isEmpty()) return
+        if (logBuf.clearedView && logBuf.isEmpty) {
+            tvLogInfo.text = "已清空本地视图 · 0 字符 · $lastAt"
+            return
+        }
         val sb = StringBuilder(sourceLabel)
-        sb.append(" · ")
-        sb.append("最近 ").append(baselineLines).append(" 行")
-        if (lastDelta > 0) sb.append(" · +").append(lastDelta).append(" 字符")
-        if (trimmed) sb.append(" · 已截断")
-        sb.append(" · 共 ").append(buffer.length).append(" 字符 · ").append(lastAt)
+        sb.append(" · 最近 ").append(baselineLines).append(" 行")
+        if (logBuf.lastDelta > 0) sb.append(" · +").append(logBuf.lastDelta).append(" 字符")
+        if (logBuf.trimmed) sb.append(" · 已截断")
+        sb.append(" · 共 ").append(logBuf.length).append(" 字符 · ").append(lastAt)
         val auto = autoChoices.getOrElse(autoIndex) { autoChoices[0] }
         if (auto.value > 0) sb.append(" · 自动 ").append(auto.label)
         tvLogInfo.text = sb.toString()
     }
 
     private fun showHelp() {
-        AlertDialog.Builder(requireContext())
+        alertDialogBuilder()
             .setTitle("日志说明")
             .setMessage(
-                "日志按增量读取：初始行数只影响首次/重新加载基线，之后每次只读取新增的字节。\n\n" +
-                    "• 点「日志类型 / 初始行数 / 自动刷新」三行可修改设置；\n" +
-                    "• 上滑会暂停跟随，滚到底部自动恢复；\n" +
-                    "• 「全屏」会把顶部栏和底栏一起收起，只留日志面板（面板仍是圆角卡片）；\n" +
-                    "• 正文按终端习惯着色：时间戳、级别（INFO/WARN/ERROR）、进程名、HTTP 状态码；\n" +
-                    "• 只给最近约 8 万字符上色，更早的历史仍可查看，只是不带颜色。"
+                "日志采用字节偏移增量读取：初始行数决定首次/重载基线，之后仅拉取新增字节。\n\n" +
+                    "• 展开「日志设置」可切换串口/mDNS 日志、初始行数与自动刷新周期；\n" +
+                    "• 点击「清空」仅清空 App 当前展示视图并保留偏移，绝不改动宿主机原始日志文件；\n" +
+                    "• 上滑自动暂停跟随，刷新时稳定保持当前阅读位置；滚回底部或点击右下角图标回到最新；\n" +
+                    "• 点击日志面板右上角图标可平滑切换全屏阅读；\n" +
+                    "• 语法着色在后台线程执行，仅高亮最近 8 万字符以保持流畅。"
             )
             .setPositiveButton("知道了", null)
             .show()
     }
 
+    /** Share via FileProvider attachment; gracefully refuses when local buffer is empty. */
     private fun share() {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "HAOS 日志")
-            putExtra(Intent.EXTRA_TEXT, tvLog.text.toString())
+        val ctx = requireContext()
+        if (logBuf.isEmpty) {
+            Toast.makeText(ctx, "当前没有可分享的日志", Toast.LENGTH_SHORT).show()
+            tvLogInfo.text = "当前没有可分享的日志"
+            return
         }
+        val text = logBuf.text()
         try {
+            val dir = File(ctx.cacheDir, "logs").apply { mkdirs() }
+            val srcName = sourceKeys.getOrElse(sourceIndex) { "serial" }
+            val outFile = File(dir, "haos_${srcName}.log")
+            outFile.writeText(text, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "HAOS 日志 ($srcName)")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
             startActivity(Intent.createChooser(intent, "分享日志"))
         } catch (e: Exception) {
             tvLogInfo.text = "无法分享：${e.message}"
@@ -422,6 +773,6 @@ class LogsFragment : Fragment() {
     }
 
     companion object {
-        private const val MAX_CHARS = 120_000
+        private const val ANIM_MS = 220L
     }
 }

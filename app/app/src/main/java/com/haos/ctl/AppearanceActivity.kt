@@ -2,23 +2,24 @@ package com.haos.ctl
 
 import android.os.Bundle
 import android.view.View
-import android.widget.CheckBox
 import android.widget.RadioGroup
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatDelegate
+import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
 
-/** Theme, font family, font scale and other UI-only preferences. */
+/**
+ * Theme, font family (bundled Noto Sans SC vs system), font scale, and dashboard display settings.
+ * All changes apply in-place without Activity recreation.
+ */
 class AppearanceActivity : BaseActivity() {
 
     private lateinit var rgTheme: RadioGroup
-    private lateinit var swFollowFont: Switch
-    private lateinit var swFollowScale: Switch
+    private lateinit var swFollowFont: MaterialSwitch
+    private lateinit var swFollowScale: MaterialSwitch
     private lateinit var sbFontScale: SeekBar
     private lateinit var tvScaleValue: TextView
-    private lateinit var cbMemIndicator: CheckBox
+    private lateinit var cbMemIndicator: MaterialSwitch
     private var binding = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,19 +53,13 @@ class AppearanceActivity : BaseActivity() {
                 R.id.rbThemeDark -> UiPrefs.THEME_DARK
                 else -> UiPrefs.THEME_SYSTEM
             }
-            UiPrefs.setThemeMode(this, mode)
-            val target = UiPrefs.nightMode(this)
-            if (AppCompatDelegate.getDefaultNightMode() != target) {
-                switchNightModeSmoothly(target)
-            } else {
-                recreateSmoothly(target)
-            }
+            switchThemeModeInPlace(mode)
         }
 
         swFollowFont.setOnCheckedChangeListener { _, checked ->
             if (binding) return@setOnCheckedChangeListener
             UiPrefs.setFollowSystemFont(this, checked)
-            recreateSmoothly()
+            applyTypographyInPlace(animate = true)
         }
 
         swFollowScale.setOnCheckedChangeListener { _, checked ->
@@ -73,21 +68,26 @@ class AppearanceActivity : BaseActivity() {
                 UiPrefs.setFontScale(this, systemFontScale())
             }
             UiPrefs.setFollowSystemFontScale(this, checked)
-            recreateSmoothly()
+            updateScaleUi()
+            applyTypographyInPlace(animate = true)
         }
 
         sbFontScale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
-                tvScaleValue.text = "${progressToPercent(progress)}%"
+                val scale = progressToScale(progress)
+                tvScaleValue.text = "${(scale * 100).roundToInt()}%"
+                // Live in-place scaling while dragging — zero recreation, zero flicker
+                applyTypographyInPlace(animate = false, overrideScale = scale)
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 if (binding) return
-                UiPrefs.setFontScale(this@AppearanceActivity, progressToScale(seekBar?.progress ?: 4))
-                recreateSmoothly()
+                val scale = progressToScale(seekBar?.progress ?: 4)
+                UiPrefs.setFontScale(this@AppearanceActivity, scale)
+                applyTypographyInPlace(animate = false, overrideScale = scale)
             }
         })
 
@@ -113,9 +113,6 @@ class AppearanceActivity : BaseActivity() {
         val step = (UiPrefs.MAX_FONT_SCALE - UiPrefs.MIN_FONT_SCALE) / 12f
         return UiPrefs.MIN_FONT_SCALE + progress * step
     }
-
-    private fun progressToPercent(progress: Int): Int =
-        (progressToScale(progress) * 100).roundToInt()
 
     private fun scaleToProgress(scale: Float): Int {
         val step = (UiPrefs.MAX_FONT_SCALE - UiPrefs.MIN_FONT_SCALE) / 12f

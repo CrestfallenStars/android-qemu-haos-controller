@@ -1,0 +1,1405 @@
+package com.haos.ctl
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.DocumentsContract
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.progressindicator.LinearProgressIndicator
+
+/**
+ * 4-step visual one-click setup & repair wizard backed by contract v3.1:
+ * - Step 1: Environment preflight, Termux/Non-Root guidance, existing haos.img protection policy
+ * - Step 2: Online/local HAOS image source & recommended parameters (collapsible advanced)
+ * - Step 3: Live S1–S6 progress dashboard, download throughput, collapsible highlighted logs,
+ *           foreground notification keep-alive & resume-on-failure
+ * - Step 4: First-boot milestone watch (`boot.stage`), TCG time expectations, open HA / main shell
+ */
+class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var currentStep = 1
+    private var fromSettings = false
+
+    // Stepper & top chrome
+    private lateinit var btnSkip: MaterialButton
+    private lateinit var pbWizardStep: LinearProgressIndicator
+    private lateinit var stepLabels: List<TextView>
+    private lateinit var stepContainers: List<View>
+
+    // Step 1 views
+    private lateinit var tvModeBadge: TextView
+    private lateinit var tvDeviceSummary: TextView
+    private lateinit var tvCapsSummary: TextView
+    private lateinit var cardTermuxMissing: View
+    private lateinit var cardNonRootSetup: View
+    private lateinit var btnGrantRunCmd: MaterialButton
+    private lateinit var tvNonRootCmd: TextView
+    private lateinit var pbPreflight: ProgressBar
+    private lateinit var tvPreflightError: TextView
+    private lateinit var btnBootstrapScripts: MaterialButton
+    private lateinit var llPreflightChecks: LinearLayout
+    private lateinit var cardExistingPolicy: View
+    private lateinit var tvExistingSummary: TextView
+    private lateinit var rgExistingPolicy: RadioGroup
+    private lateinit var btnStep1Next: MaterialButton
+
+    // Step 2 views
+    private lateinit var cardStep2PolicyNotice: View
+    private lateinit var tvStep2PolicyNotice: TextView
+    private lateinit var cardImageSource: View
+    private lateinit var rgImageSource: RadioGroup
+    private lateinit var llOnlineOptions: View
+    private lateinit var llLocalOptions: View
+    private lateinit var etMirror: EditText
+    private lateinit var etImageUrl: EditText
+    private lateinit var etImageFile: EditText
+    private lateinit var cardStep2Params: View
+    private lateinit var tvRecommendedSummary: TextView
+    private lateinit var ivAdvParamsChevron: ImageView
+    private lateinit var llAdvParamsBody: View
+    private lateinit var rowWizSwap: View
+    private lateinit var tvWizMemValue: TextView
+    private lateinit var tvWizSwapValue: TextView
+    private lateinit var swAutoBoot: MaterialSwitch
+
+    // Step 3 views
+    private lateinit var tvDeployTitle: TextView
+    private lateinit var tvDeployStateBadge: TextView
+    private lateinit var tvDeployMsg: TextView
+    private lateinit var pbDeployOverall: LinearProgressIndicator
+    private lateinit var tvDownloadStats: TextView
+    private lateinit var tvDeployError: TextView
+    private lateinit var llDeployStages: LinearLayout
+    private lateinit var ivInstallLogChevron: ImageView
+    private lateinit var tvInstallLogSummary: TextView
+    private lateinit var frameInstallLog: View
+    private lateinit var svInstallLog: ScrollView
+    private lateinit var tvInstallLog: TextView
+    private lateinit var btnInstallCancel: MaterialButton
+    private lateinit var btnStep3Back: MaterialButton
+    private lateinit var btnInstallResume: MaterialButton
+    private lateinit var btnStep3Next: MaterialButton
+
+    // Step 4 views
+    private lateinit var tvBootTitle: TextView
+    private lateinit var tvBootHttpBadge: TextView
+    private lateinit var tvBootSummary: TextView
+    private lateinit var btnBootStart: MaterialButton
+    private lateinit var llBootMilestones: LinearLayout
+    private lateinit var btnOpenHa: MaterialButton
+    private lateinit var btnEnterMain: MaterialButton
+
+    // State
+    private var preflight: InstallPreflight? = null
+    private var capabilities: CapabilitySet? = null
+    private var selectedMemMb = 2048
+    private var selectedSwapMb = 0
+    private var advParamsExpanded = false
+    private var advParamsAnimator: ValueAnimator? = null
+
+    private var installPolling = false
+    private var installLogExpanded = false
+    private var installLogAnimator: ValueAnimator? = null
+    private var installLogOffset = -1L
+    private val installLogBuf = StringBuilder()
+    private var installHighlightGen = 0
+    private var lastBytesDone = 0L
+    private var lastBytesAtMs = 0L
+    private var currentSpeedBps = 0L
+    private var lastInstallStatus: InstallStatus? = null
+    private var bootStartedAutomatically = false
+    private var lastStatus: Status? = null
+    private lateinit var logPalette: LogHighlight.Palette
+
+    private val pickLocalImageLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        val resolved = runCatching {
+            val docId = DocumentsContract.getDocumentId(uri)
+            SetupWizardLogic.resolveExternalStoragePath(uri.authority, docId)
+        }.getOrNull()
+        if (resolved != null) {
+            etImageFile.setText(resolved)
+        } else {
+            Toast.makeText(
+                this,
+                "无法自动映射该 URI，请手动输入 Termux 可读路径（如 /sdcard/Download/...）",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private val pollInstallRunnable = object : Runnable {
+        override fun run() {
+            if (!installPolling || isFinishing || isDestroyed) return
+            fetchInstallTick()
+            handler.postDelayed(this, INSTALL_POLL_MS)
+        }
+    }
+
+    private val pollBootRunnable = object : Runnable {
+        override fun run() {
+            if (currentStep != 4 || isFinishing || isDestroyed) return
+            StatusStore.refresh()
+            handler.postDelayed(this, BOOT_POLL_MS)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_setup_wizard)
+
+        fromSettings = intent?.getBooleanExtra(EXTRA_FROM_SETTINGS, false) == true
+        val resumeRunning = intent?.getBooleanExtra(EXTRA_RESUME_RUNNING, false) == true
+
+        logPalette = LogHighlight.Palette(
+            timestamp = ContextCompat.getColor(this, R.color.log_ts),
+            info = ContextCompat.getColor(this, R.color.log_info),
+            warn = ContextCompat.getColor(this, R.color.log_warn),
+            error = ContextCompat.getColor(this, R.color.log_error),
+            process = ContextCompat.getColor(this, R.color.log_proc),
+            http = ContextCompat.getColor(this, R.color.log_http)
+        )
+
+        bindViews()
+        bindListeners()
+        renderDeviceStaticInfo()
+
+        if (resumeRunning) {
+            goToStep(3)
+            startInstallPolling()
+        } else {
+            goToStep(1)
+            runPreflightCheck(autoBootstrapIfMissing = false)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_RESUME_RUNNING, false) && currentStep != 3) {
+            goToStep(3)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        StatusStore.addListener(this)
+        if (currentStep == 3) {
+            startInstallPolling()
+        } else if (currentStep == 4) {
+            startBootPolling()
+        }
+    }
+
+    override fun onStop() {
+        stopInstallPolling()
+        stopBootPolling()
+        StatusStore.removeListener(this)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        stopInstallPolling()
+        stopBootPolling()
+        advParamsAnimator?.cancel()
+        installLogAnimator?.cancel()
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    override fun onThemeUpdated(palette: ThemePalette) {
+        updateStepChrome()
+        preflight?.let { renderPreflight(it) }
+        lastInstallStatus?.let { renderInstallStatus(it) }
+        if (currentStep == 4) renderBootStage(lastStatus)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_TERMUX_PERM) {
+            RootShell.resetModeCache()
+            renderDeviceStaticInfo()
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                runPreflightCheck(autoBootstrapIfMissing = true)
+            }
+        }
+    }
+
+    private fun bindViews() {
+        btnSkip = findViewById(R.id.btnSkip)
+        pbWizardStep = findViewById(R.id.pbWizardStep)
+        stepLabels = listOf(
+            findViewById(R.id.tvStep1Label),
+            findViewById(R.id.tvStep2Label),
+            findViewById(R.id.tvStep3Label),
+            findViewById(R.id.tvStep4Label)
+        )
+        stepContainers = listOf(
+            findViewById(R.id.step1Container),
+            findViewById(R.id.step2Container),
+            findViewById(R.id.step3Container),
+            findViewById(R.id.step4Container)
+        )
+
+        btnSkip.text = if (fromSettings) "关闭" else "跳过"
+
+        // Step 1
+        tvModeBadge = findViewById(R.id.tvModeBadge)
+        tvDeviceSummary = findViewById(R.id.tvDeviceSummary)
+        tvCapsSummary = findViewById(R.id.tvCapsSummary)
+        cardTermuxMissing = findViewById(R.id.cardTermuxMissing)
+        cardNonRootSetup = findViewById(R.id.cardNonRootSetup)
+        btnGrantRunCmd = findViewById(R.id.btnGrantRunCmd)
+        tvNonRootCmd = findViewById(R.id.tvNonRootCmd)
+        pbPreflight = findViewById(R.id.pbPreflight)
+        tvPreflightError = findViewById(R.id.tvPreflightError)
+        btnBootstrapScripts = findViewById(R.id.btnBootstrapScripts)
+        llPreflightChecks = findViewById(R.id.llPreflightChecks)
+        cardExistingPolicy = findViewById(R.id.cardExistingPolicy)
+        tvExistingSummary = findViewById(R.id.tvExistingSummary)
+        rgExistingPolicy = findViewById(R.id.rgExistingPolicy)
+        btnStep1Next = findViewById(R.id.btnStep1Next)
+
+        tvNonRootCmd.text = TermuxBootstrap.NON_ROOT_SETUP_CMD
+        TypographyApplier.markMonospace(tvNonRootCmd)
+
+        // Step 2
+        cardStep2PolicyNotice = findViewById(R.id.cardStep2PolicyNotice)
+        tvStep2PolicyNotice = findViewById(R.id.tvStep2PolicyNotice)
+        cardImageSource = findViewById(R.id.cardImageSource)
+        rgImageSource = findViewById(R.id.rgImageSource)
+        llOnlineOptions = findViewById(R.id.llOnlineOptions)
+        llLocalOptions = findViewById(R.id.llLocalOptions)
+        etMirror = findViewById(R.id.etMirror)
+        etImageUrl = findViewById(R.id.etImageUrl)
+        etImageFile = findViewById(R.id.etImageFile)
+        cardStep2Params = findViewById(R.id.cardStep2Params)
+        tvRecommendedSummary = findViewById(R.id.tvRecommendedSummary)
+        ivAdvParamsChevron = findViewById(R.id.ivAdvParamsChevron)
+        llAdvParamsBody = findViewById(R.id.llAdvParamsBody)
+        rowWizSwap = findViewById(R.id.rowWizSwap)
+        tvWizMemValue = findViewById(R.id.tvWizMemValue)
+        tvWizSwapValue = findViewById(R.id.tvWizSwapValue)
+        swAutoBoot = findViewById(R.id.swAutoBoot)
+
+        TypographyApplier.markMonospace(etMirror)
+        TypographyApplier.markMonospace(etImageUrl)
+        TypographyApplier.markMonospace(etImageFile)
+
+        // Step 3
+        tvDeployTitle = findViewById(R.id.tvDeployTitle)
+        tvDeployStateBadge = findViewById(R.id.tvDeployStateBadge)
+        tvDeployMsg = findViewById(R.id.tvDeployMsg)
+        pbDeployOverall = findViewById(R.id.pbDeployOverall)
+        tvDownloadStats = findViewById(R.id.tvDownloadStats)
+        tvDeployError = findViewById(R.id.tvDeployError)
+        llDeployStages = findViewById(R.id.llDeployStages)
+        ivInstallLogChevron = findViewById(R.id.ivInstallLogChevron)
+        tvInstallLogSummary = findViewById(R.id.tvInstallLogSummary)
+        frameInstallLog = findViewById(R.id.frameInstallLog)
+        svInstallLog = findViewById(R.id.svInstallLog)
+        tvInstallLog = findViewById(R.id.tvInstallLog)
+        btnInstallCancel = findViewById(R.id.btnInstallCancel)
+        btnStep3Back = findViewById(R.id.btnStep3Back)
+        btnInstallResume = findViewById(R.id.btnInstallResume)
+        btnStep3Next = findViewById(R.id.btnStep3Next)
+
+        TypographyApplier.markMonospace(tvInstallLog)
+
+        // Step 4
+        tvBootTitle = findViewById(R.id.tvBootTitle)
+        tvBootHttpBadge = findViewById(R.id.tvBootHttpBadge)
+        tvBootSummary = findViewById(R.id.tvBootSummary)
+        btnBootStart = findViewById(R.id.btnBootStart)
+        llBootMilestones = findViewById(R.id.llBootMilestones)
+        btnOpenHa = findViewById(R.id.btnOpenHa)
+        btnEnterMain = findViewById(R.id.btnEnterMain)
+    }
+
+    private fun bindListeners() {
+        findViewById<View>(R.id.btnBack).setOnClickListener { handleBackNavigation() }
+        btnSkip.setOnClickListener {
+            if (!fromSettings) {
+                UiPrefs.setSetupWizardSkipped(this, true)
+            }
+            finish()
+        }
+
+        // Step 1
+        findViewById<View>(R.id.btnDownloadFdroid).setOnClickListener {
+            openUrl("https://f-droid.org/packages/com.termux/")
+        }
+        findViewById<View>(R.id.btnDownloadGithub).setOnClickListener {
+            openUrl("https://github.com/termux/termux-app/releases")
+        }
+        btnGrantRunCmd.setOnClickListener {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(TermuxNonRootTransport.PERM_RUN_COMMAND),
+                REQ_TERMUX_PERM
+            )
+        }
+        findViewById<View>(R.id.btnCopySetupCmd).setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("termux-setup", TermuxBootstrap.NON_ROOT_SETUP_CMD))
+            Toast.makeText(this, "已复制命令，请到 Termux 粘贴执行", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<View>(R.id.btnOpenTermux).setOnClickListener {
+            val launch = packageManager.getLaunchIntentForPackage(TermuxNonRootTransport.TERMUX_PKG)
+            if (launch != null) {
+                startActivity(launch)
+            } else {
+                Toast.makeText(this, "未安装 Termux", Toast.LENGTH_SHORT).show()
+            }
+        }
+        findViewById<View>(R.id.btnRecheck).setOnClickListener {
+            RootShell.resetModeCache()
+            runPreflightCheck(autoBootstrapIfMissing = false)
+        }
+        btnBootstrapScripts.setOnClickListener {
+            runPreflightCheck(autoBootstrapIfMissing = true)
+        }
+        rgExistingPolicy.setOnCheckedChangeListener { _, _ -> updateStep1Cta() }
+        btnStep1Next.setOnClickListener {
+            prepareStep2Ui()
+            goToStep(2)
+        }
+
+        // Step 2
+        rgImageSource.setOnCheckedChangeListener { _, checkedId ->
+            val local = checkedId == R.id.rbImageLocal
+            llOnlineOptions.visibility = if (local) View.GONE else View.VISIBLE
+            llLocalOptions.visibility = if (local) View.VISIBLE else View.GONE
+        }
+        findViewById<View>(R.id.btnPickImageFile).setOnClickListener {
+            runCatching { pickLocalImageLauncher.launch(arrayOf("*/*")) }
+                .onFailure { Toast.makeText(this, "无法打开文件选择器：${it.message}", Toast.LENGTH_SHORT).show() }
+        }
+        findViewById<View>(R.id.rowAdvParamsHeader).setOnClickListener { toggleAdvParams() }
+        findViewById<View>(R.id.rowWizMem).setOnClickListener {
+            val choices = listOf(1024, 1536, 1792, 2048, 2560, 3072)
+            val labels = choices.map { "$it MB" }.toTypedArray()
+            val idx = choices.indexOf(selectedMemMb).coerceAtLeast(0)
+            alertDialogBuilder()
+                .setTitle("虚拟机内存（MB）")
+                .setSingleChoiceItems(labels, idx) { dlg, which ->
+                    selectedMemMb = choices[which]
+                    updateStep2ParamsDisplay()
+                    dlg.dismiss()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+        rowWizSwap.setOnClickListener {
+            val choices = listOf(0, 1024, 2048, 3072)
+            val labels = choices.map { if (it == 0) "0 MB（关闭）" else "$it MB" }.toTypedArray()
+            val idx = choices.indexOf(selectedSwapMb).coerceAtLeast(0)
+            alertDialogBuilder()
+                .setTitle("Swap 大小（MB）")
+                .setSingleChoiceItems(labels, idx) { dlg, which ->
+                    selectedSwapMb = choices[which]
+                    updateStep2ParamsDisplay()
+                    dlg.dismiss()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+        findViewById<View>(R.id.btnStep2Back).setOnClickListener { goToStep(1) }
+        findViewById<View>(R.id.btnStep2Start).setOnClickListener { startDeployment(resume = false) }
+
+        // Step 3
+        findViewById<View>(R.id.rowInstallLogHeader).setOnClickListener { toggleInstallLog() }
+        btnInstallCancel.setOnClickListener { confirmCancelInstall() }
+        btnStep3Back.setOnClickListener { goToStep(2) }
+        btnInstallResume.setOnClickListener { startDeployment(resume = true) }
+        btnStep3Next.setOnClickListener {
+            val policy = selectedExistingPolicy()
+            if (policy == "scripts_only" || !swAutoBoot.isChecked) {
+                enterMainApp(tab = 0)
+            } else {
+                enterStep4AndBoot()
+            }
+        }
+
+        // Step 4
+        btnBootStart.setOnClickListener { triggerBootStart() }
+        btnOpenHa.setOnClickListener { openHaWebUi() }
+        findViewById<View>(R.id.btnViewSerialLogs).setOnClickListener { enterMainApp(tab = 2) }
+        btnEnterMain.setOnClickListener { enterMainApp(tab = 0) }
+    }
+
+    // ---------------- Navigation & Stepper ----------------
+
+    private fun goToStep(step: Int) {
+        currentStep = step.coerceIn(1, 4)
+        stepContainers.forEachIndexed { idx, v ->
+            v.visibility = if (idx + 1 == currentStep) View.VISIBLE else View.GONE
+        }
+        if (currentStep == 3) {
+            stopBootPolling()
+            startInstallPolling()
+        } else if (currentStep == 4) {
+            stopInstallPolling()
+            startBootPolling()
+            renderBootStage(lastStatus ?: StatusStore.latest().status)
+        } else {
+            stopInstallPolling()
+            stopBootPolling()
+        }
+        updateStepChrome()
+    }
+
+    private fun updateStepChrome() {
+        pbWizardStep.trackColor = themeColor(R.color.progress_track)
+        pbWizardStep.setIndicatorColor(themeColor(R.color.primary))
+        pbWizardStep.setProgressCompat(currentStep * 25, true)
+        stepLabels.forEachIndexed { idx, tv ->
+            val stepNum = idx + 1
+            when {
+                stepNum < currentStep -> {
+                    tv.setTextColor(themeColor(R.color.ok))
+                    TypographyApplier.setWeight(tv, 500)
+                }
+                stepNum == currentStep -> {
+                    tv.setTextColor(themeColor(R.color.primary))
+                    TypographyApplier.setWeight(tv, 600)
+                }
+                else -> {
+                    tv.setTextColor(themeColor(R.color.text_secondary))
+                    TypographyApplier.setWeight(tv, 400)
+                }
+            }
+        }
+    }
+
+    private fun handleBackNavigation() {
+        when (currentStep) {
+            2 -> goToStep(1)
+            3 -> {
+                if (lastInstallStatus?.state == "running") {
+                    Toast.makeText(this, "部署正在后台运行，可随时返回本页继续查看", Toast.LENGTH_SHORT).show()
+                }
+                finish()
+            }
+            else -> finish()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        handleBackNavigation()
+    }
+
+    // ---------------- Step 1: Preflight ----------------
+
+    private fun renderDeviceStaticInfo() {
+        val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown"
+        val nr = RootShell.nonRoot()
+        val termuxInstalled = nr?.isTermuxInstalled() == true
+        val hasPerm = nr?.hasRunCommandPermission() == true
+        tvDeviceSummary.text = "架构：$abi · Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）"
+
+        Actions.compute({
+            val hasRoot = RootShell.hasRoot()
+            Pair(hasRoot, RootShell.activeMode())
+        }) { (hasRoot, mode) ->
+            if (isFinishing || isDestroyed) return@compute
+            when {
+                hasRoot -> {
+                    tvModeBadge.text = "Root 模式"
+                    tvModeBadge.background = themeDrawable(R.drawable.bg_pill_ok)
+                    tvModeBadge.setTextColor(themeColor(R.color.ok))
+                    cardTermuxMissing.visibility = View.GONE
+                    cardNonRootSetup.visibility = View.GONE
+                }
+                !termuxInstalled -> {
+                    tvModeBadge.text = "缺少 Termux"
+                    tvModeBadge.background = themeDrawable(R.drawable.bg_pill_bad)
+                    tvModeBadge.setTextColor(themeColor(R.color.warn))
+                    cardTermuxMissing.visibility = View.VISIBLE
+                    cardNonRootSetup.visibility = View.GONE
+                }
+                else -> {
+                    tvModeBadge.text = if (mode == TransportMode.TERMUX_NON_ROOT) "非 Root 模式" else "待授权"
+                    tvModeBadge.background = themeDrawable(
+                        if (mode == TransportMode.TERMUX_NON_ROOT) R.drawable.bg_pill_info else R.drawable.bg_pill_caution
+                    )
+                    tvModeBadge.setTextColor(
+                        themeColor(if (mode == TransportMode.TERMUX_NON_ROOT) R.color.primary else R.color.caution)
+                    )
+                    cardTermuxMissing.visibility = View.GONE
+                    cardNonRootSetup.visibility = View.VISIBLE
+                    btnGrantRunCmd.visibility = if (hasPerm) View.GONE else View.VISIBLE
+                }
+            }
+        }
+    }
+
+    private fun runPreflightCheck(autoBootstrapIfMissing: Boolean) {
+        pbPreflight.visibility = View.VISIBLE
+        tvPreflightError.visibility = View.GONE
+        btnBootstrapScripts.visibility = View.GONE
+        btnStep1Next.isEnabled = false
+        renderDeviceStaticInfo()
+
+        val ctx = applicationContext
+        Actions.compute({
+            var bsErr: String? = null
+            if (autoBootstrapIfMissing) {
+                val bs = HaosCtl.bootstrapTermux(ctx)
+                if (!bs.ok) {
+                    bsErr = "部署控制脚本失败 rc=${bs.code}\n${bs.text()}"
+                }
+            }
+            val mode = RootShell.activeMode()
+            if (mode == TransportMode.UNAVAILABLE) {
+                return@compute Triple(null as InstallPreflight?, null as CapabilitySet?, bsErr ?: "未检测到可用的 Root 或 Termux 通道，请先完成上方配置。")
+            }
+            var pfRaw = HaosCtl.installPreflightRaw()
+            if (!pfRaw.ok && !autoBootstrapIfMissing && (pfRaw.code == 127 || pfRaw.err.contains("No such file") || pfRaw.err.contains("haosctl"))) {
+                // Clean Termux without ~/haos/haosctl yet: auto-deploy S1 scripts once so preflight succeeds
+                val bs = HaosCtl.bootstrapTermux(ctx)
+                if (bs.ok) {
+                    pfRaw = HaosCtl.installPreflightRaw()
+                }
+            }
+            val pf = if (pfRaw.ok) InstallPreflight.parse(pfRaw.out) else null
+            val cap = runCatching { HaosCtl.capabilities() }.getOrNull() ?: CapabilityStore.fallbackForMode(mode)
+            val err = when {
+                bsErr != null -> bsErr
+                pf != null -> null
+                else -> "环境体检失败 rc=${pfRaw.code}\n${pfRaw.text().take(500)}"
+            }
+            Triple(pf, cap, err)
+        }) { (pf, cap, err) ->
+            if (isFinishing || isDestroyed) return@compute
+            pbPreflight.visibility = View.GONE
+            capabilities = cap
+            if (cap != null) renderCapabilitiesSummary(cap)
+
+            if (err != null || pf == null) {
+                preflight = null
+                llPreflightChecks.removeAllViews()
+                tvPreflightError.visibility = View.VISIBLE
+                tvPreflightError.text = err ?: "无法解析体检结果"
+                btnBootstrapScripts.visibility = if (RootShell.activeMode() != TransportMode.UNAVAILABLE) View.VISIBLE else View.GONE
+                cardExistingPolicy.visibility = View.GONE
+                btnStep1Next.isEnabled = false
+                return@compute
+            }
+
+            preflight = pf
+            if (pf.mode == TransportMode.TERMUX_NON_ROOT) {
+                cardNonRootSetup.visibility = View.GONE
+            }
+            selectedMemMb = pf.recommendedMemMb
+            selectedSwapMb = if (cap?.swap == false || pf.mode != TransportMode.ROOT) 0 else pf.recommendedSwapMb
+            renderPreflight(pf)
+            updateStep1Cta()
+
+            // Also check if an install job is already running in background
+            Actions.compute({ runCatching { HaosCtl.installStatus() }.getOrNull() }) { ist ->
+                if (!isFinishing && !isDestroyed && ist?.state == "running" && currentStep == 1) {
+                    Toast.makeText(this, "检测到后台正在执行部署任务，已自动接管进度", Toast.LENGTH_SHORT).show()
+                    goToStep(3)
+                }
+            }
+        }
+    }
+
+    private fun renderCapabilitiesSummary(cap: CapabilitySet) {
+        val items = listOf(
+            "mDNS 广播" to cap.mdns,
+            "开机自启" to cap.autostart,
+            "Swap" to cap.swap,
+            "OOM 保护" to cap.oomProtect,
+            "一键解除子进程限制" to cap.phantomDisable
+        )
+        val enabled = items.filter { it.second }.joinToString(" · ") { it.first }
+        val disabled = items.filter { !it.second }.joinToString(" · ") { it.first }
+        val sb = StringBuilder()
+        if (enabled.isNotEmpty()) sb.append("可用能力：").append(enabled)
+        if (disabled.isNotEmpty()) {
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append("非 Root 自动降级：").append(disabled)
+        }
+        tvCapsSummary.text = sb.toString()
+        tvCapsSummary.visibility = if (sb.isNotEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun renderPreflight(pf: InstallPreflight) {
+        llPreflightChecks.removeAllViews()
+        for (chk in pf.checks) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = themeDrawable(R.drawable.bg_metric_tile)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+
+            val top = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(TextView(this).apply {
+                text = chk.title
+                setTextColor(themeColor(R.color.text_primary))
+                TypographyApplier.styleText(this, weight = 600, baseSp = 13.5f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val (badgeText, badgeBg, badgeFg) = when (chk.status) {
+                "pass" -> Triple("通过", R.drawable.bg_pill_ok, R.color.ok)
+                "fail" -> Triple("阻断", R.drawable.bg_pill_bad, R.color.warn)
+                else -> Triple("注意", R.drawable.bg_pill_caution, R.color.caution)
+            }
+            top.addView(TextView(this).apply {
+                text = badgeText
+                setTextColor(themeColor(badgeFg))
+                background = themeDrawable(badgeBg)
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                TypographyApplier.styleText(this, weight = 600, baseSp = 11.5f)
+            })
+            row.addView(top)
+
+            if (chk.detail.isNotBlank()) {
+                row.addView(TextView(this).apply {
+                    text = chk.detail
+                    setTextColor(themeColor(R.color.text_secondary))
+                    setPadding(0, dp(4), 0, 0)
+                    TypographyApplier.styleText(this, weight = 400, baseSp = 12f)
+                })
+            }
+            if (chk.fixHint.isNotBlank()) {
+                row.addView(TextView(this).apply {
+                    text = "建议：${chk.fixHint}"
+                    setTextColor(themeColor(if (chk.status == "fail") R.color.warn else R.color.caution))
+                    setPadding(0, dp(3), 0, 0)
+                    TypographyApplier.styleText(this, weight = 400, baseSp = 11.5f)
+                })
+            }
+            llPreflightChecks.addView(row)
+        }
+
+        if (pf.existingInstall) {
+            cardExistingPolicy.visibility = View.VISIBLE
+            tvExistingSummary.text =
+                "检测到已有 haos.img（实际占用约 ${pf.existingImageMb} MB），向导绝不会静默覆盖，请选择处理策略："
+        } else {
+            cardExistingPolicy.visibility = View.GONE
+        }
+    }
+
+    private fun selectedExistingPolicy(): String? {
+        if (preflight?.existingInstall != true) return null
+        return when (rgExistingPolicy.checkedRadioButtonId) {
+            R.id.rbPolicyScriptsOnly -> "scripts_only"
+            R.id.rbPolicyBackupReinstall -> "backup_reinstall"
+            else -> "takeover"
+        }
+    }
+
+    private fun updateStep1Cta() {
+        val pf = preflight
+        val policy = selectedExistingPolicy()
+        val canProceed = pf != null && (pf.ready || policy == "scripts_only")
+        btnStep1Next.isEnabled = canProceed
+        btnStep1Next.text = when {
+            pf == null -> "请先完成环境体检"
+            policy == "scripts_only" -> "下一步：确认升级控制脚本"
+            !pf.ready -> "请先解决阻断项后再继续"
+            else -> "下一步：选择镜像与参数"
+        }
+    }
+
+    // ---------------- Step 2: Image & Params ----------------
+
+    private fun prepareStep2Ui() {
+        val policy = selectedExistingPolicy()
+        when (policy) {
+            "takeover" -> {
+                cardStep2PolicyNotice.visibility = View.VISIBLE
+                tvStep2PolicyNotice.text = "已选择「接管现有环境」：将保留现有 haos.img，自动更新控制脚本、补齐依赖、校验配置并可启动 HAOS。"
+                cardImageSource.visibility = View.GONE
+                cardStep2Params.visibility = View.VISIBLE
+            }
+            "scripts_only" -> {
+                cardStep2PolicyNotice.visibility = View.VISIBLE
+                tvStep2PolicyNotice.text = "已选择「仅升级脚本」：仅同步新版 haosctl、haosctl_install.py 与桥接脚本，不修改镜像和运行配置。"
+                cardImageSource.visibility = View.GONE
+                cardStep2Params.visibility = View.GONE
+            }
+            "backup_reinstall" -> {
+                cardStep2PolicyNotice.visibility = View.VISIBLE
+                tvStep2PolicyNotice.text = "已选择「备份后重装」：旧 haos.img、efi_vars.img 与 app.config.json 将重命名备份为 .bak，再执行全新安装。"
+                cardImageSource.visibility = View.VISIBLE
+                cardStep2Params.visibility = View.VISIBLE
+            }
+            else -> {
+                cardStep2PolicyNotice.visibility = View.GONE
+                cardImageSource.visibility = View.VISIBLE
+                cardStep2Params.visibility = View.VISIBLE
+            }
+        }
+        updateStep2ParamsDisplay()
+    }
+
+    private fun updateStep2ParamsDisplay() {
+        val swapSupported = (capabilities?.swap ?: (preflight?.mode == TransportMode.ROOT))
+        if (!swapSupported) selectedSwapMb = 0
+        tvWizMemValue.text = "$selectedMemMb MB"
+        if (swapSupported) {
+            rowWizSwap.alpha = 1f
+            rowWizSwap.isEnabled = true
+            rowWizSwap.isClickable = true
+            tvWizSwapValue.text = if (selectedSwapMb == 0) "0 MB（关闭）" else "$selectedSwapMb MB"
+        } else {
+            rowWizSwap.alpha = 0.5f
+            rowWizSwap.isEnabled = false
+            rowWizSwap.isClickable = false
+            tvWizSwapValue.text = "非 Root 已禁用"
+        }
+        val swapDesc = if (swapSupported) "Swap $selectedSwapMb MB" else "Swap 0 MB（非 Root 自动禁用）"
+        tvRecommendedSummary.text = "当前参数：虚拟机内存 $selectedMemMb MB · $swapDesc"
+    }
+
+    private fun toggleAdvParams() {
+        advParamsExpanded = !advParamsExpanded
+        animateCollapseView(
+            target = llAdvParamsBody,
+            chevron = ivAdvParamsChevron,
+            expanded = advParamsExpanded,
+            previous = advParamsAnimator
+        ) { advParamsAnimator = it }
+    }
+
+    // ---------------- Step 3: Deploy Execution & Live Progress ----------------
+
+    private fun startDeployment(resume: Boolean) {
+        val policy = selectedExistingPolicy()
+        val needImage = policy == null || policy == "backup_reinstall"
+        val isLocal = rgImageSource.checkedRadioButtonId == R.id.rbImageLocal
+
+        val mirror = if (needImage && !isLocal) etMirror.text.toString().trim().ifBlank { null } else null
+        val imageUrl = if (needImage && !isLocal) etImageUrl.text.toString().trim().ifBlank { null } else null
+        val imageFile = if (needImage && isLocal) etImageFile.text.toString().trim().ifBlank { null } else null
+
+        if (!resume && needImage && isLocal && imageFile == null) {
+            Toast.makeText(this, "请填写或选择本地 HAOS 镜像文件路径", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val memMb = if (policy == "scripts_only") null else selectedMemMb
+        val swapMb = if (policy == "scripts_only") null else selectedSwapMb
+
+        if (!resume) {
+            installLogOffset = -1L
+            installLogBuf.setLength(0)
+            tvInstallLog.text = "正在部署控制脚本并启动后台安装任务…"
+            lastBytesDone = 0L
+            lastBytesAtMs = 0L
+            currentSpeedBps = 0L
+        }
+
+        tvDeployError.visibility = View.GONE
+        tvDeployTitle.text = if (resume) "正在断点续跑部署…" else "正在同步控制脚本…"
+        tvDeployMsg.text = "S1 同步内置 Termux 控制脚本并校验 SHA-256…"
+        pbDeployOverall.setProgressCompat(5, true)
+        goToStep(3)
+
+        HaosService.start(this, false)
+        HaosService.updateInstallProgress(this, "正在部署 HAOS 环境…")
+
+        val appCtx = applicationContext
+        Actions.compute({
+            try {
+                val bs = HaosCtl.bootstrapTermux(appCtx)
+                if (!bs.ok) {
+                    return@compute RootShell.Result(bs.code, bs.out, "S1 部署控制脚本失败：${bs.text()}")
+                }
+                HaosCtl.installStart(
+                    mirror = mirror,
+                    imageUrl = imageUrl,
+                    imageFile = imageFile,
+                    memMb = memMb,
+                    swapMb = swapMb,
+                    existingPolicy = policy,
+                    resume = resume,
+                    noBoot = true
+                )
+            } catch (e: Exception) {
+                RootShell.Result(-1, "", "参数或执行异常：${e.message}")
+            }
+        }) { res ->
+            if (isFinishing || isDestroyed) return@compute
+            if (!res.ok) {
+                HaosService.updateInstallProgress(this, null)
+                tvDeployTitle.text = "启动部署失败"
+                tvDeployStateBadge.text = "失败"
+                tvDeployStateBadge.background = themeDrawable(R.drawable.bg_pill_bad)
+                tvDeployStateBadge.setTextColor(themeColor(R.color.warn))
+                tvDeployError.visibility = View.VISIBLE
+                tvDeployError.text = "启动失败 rc=${res.code}\n${res.text()}"
+                btnInstallCancel.visibility = View.GONE
+                btnStep3Back.visibility = View.VISIBLE
+                btnInstallResume.visibility = View.VISIBLE
+                btnStep3Next.visibility = View.GONE
+                stopInstallPolling()
+                return@compute
+            }
+            startInstallPolling()
+            fetchInstallTick()
+        }
+    }
+
+    private fun startInstallPolling() {
+        if (installPolling) return
+        installPolling = true
+        handler.removeCallbacks(pollInstallRunnable)
+        handler.post(pollInstallRunnable)
+    }
+
+    private fun stopInstallPolling() {
+        installPolling = false
+        handler.removeCallbacks(pollInstallRunnable)
+    }
+
+    private fun fetchInstallTick() {
+        val useOffset = installLogOffset
+        Actions.compute({
+            val st = runCatching { HaosCtl.installStatus() }.getOrNull()
+            val logRes = runCatching { HaosCtl.installLogs(useOffset, 200) }.getOrNull()
+            val delta = if (logRes?.ok == true) LogDelta.parse(logRes.out) else null
+            Pair(st, delta)
+        }) { (st, delta) ->
+            if (isFinishing || isDestroyed) return@compute
+            if (st != null) {
+                lastInstallStatus = st
+                renderInstallStatus(st)
+            }
+            if (delta != null) {
+                applyInstallLogDelta(delta, useOffset)
+            }
+        }
+    }
+
+    private fun renderInstallStatus(st: InstallStatus) {
+        val now = System.currentTimeMillis()
+        if (st.bytesDone > lastBytesDone && lastBytesAtMs > 0L) {
+            val dtMs = (now - lastBytesAtMs).coerceAtLeast(1L)
+            currentSpeedBps = ((st.bytesDone - lastBytesDone) * 1000L) / dtMs
+            lastBytesDone = st.bytesDone
+            lastBytesAtMs = now
+        } else if (st.bytesDone > 0L && lastBytesAtMs == 0L) {
+            lastBytesDone = st.bytesDone
+            lastBytesAtMs = now
+        } else if (st.state != "running") {
+            currentSpeedBps = 0L
+        }
+
+        val overall = SetupWizardLogic.overallDeployProgressPct(st.stages)
+        pbDeployOverall.trackColor = themeColor(R.color.progress_track)
+        pbDeployOverall.setProgressCompat(overall, true)
+
+        val activeStage = st.stages.firstOrNull { it.id == st.currentStage }
+        val activeTitle = if (st.currentStage.isNotBlank()) SetupWizardLogic.stageTitle(st.currentStage) else "部署进度"
+
+        val bytesText = SetupWizardLogic.formatBytesProgress(st.bytesDone, st.bytesTotal, currentSpeedBps)
+        if (bytesText.isNotEmpty()) {
+            tvDownloadStats.visibility = View.VISIBLE
+            tvDownloadStats.text = bytesText
+        } else {
+            tvDownloadStats.visibility = View.GONE
+        }
+
+        when (st.state) {
+            "running" -> {
+                tvDeployTitle.text = "$activeTitle（$overall%）"
+                tvDeployMsg.text = activeStage?.message?.ifBlank { "后台执行中，切后台不会中断…" } ?: "后台执行中…"
+                tvDeployStateBadge.text = "进行中"
+                tvDeployStateBadge.background = themeDrawable(R.drawable.bg_pill_info)
+                tvDeployStateBadge.setTextColor(themeColor(R.color.primary))
+                pbDeployOverall.setIndicatorColor(themeColor(R.color.primary))
+                tvDeployError.visibility = View.GONE
+
+                btnInstallCancel.visibility = View.VISIBLE
+                btnStep3Back.visibility = View.GONE
+                btnInstallResume.visibility = View.GONE
+                btnStep3Next.visibility = View.GONE
+
+                val notifText = buildString {
+                    append("部署中 · ").append(activeTitle).append(" (").append(overall).append("%)")
+                    if (bytesText.isNotEmpty()) append(" · ").append(bytesText)
+                }
+                HaosService.updateInstallProgress(this, notifText)
+            }
+            "done" -> {
+                stopInstallPolling()
+                HaosService.updateInstallProgress(this, null)
+                UiPrefs.setSetupWizardSkipped(this, false)
+                tvDeployTitle.text = "部署全部完成（100%）"
+                tvDeployMsg.text = "Termux 依赖、控制脚本、镜像与配置已准备就绪。"
+                tvDeployStateBadge.text = "完成"
+                tvDeployStateBadge.background = themeDrawable(R.drawable.bg_pill_ok)
+                tvDeployStateBadge.setTextColor(themeColor(R.color.ok))
+                pbDeployOverall.setProgressCompat(100, true)
+                pbDeployOverall.setIndicatorColor(themeColor(R.color.ok))
+                tvDeployError.visibility = View.GONE
+
+                btnInstallCancel.visibility = View.GONE
+                btnStep3Back.visibility = View.GONE
+                btnInstallResume.visibility = View.GONE
+                btnStep3Next.visibility = View.VISIBLE
+                val policy = selectedExistingPolicy()
+                btnStep3Next.text = if (policy == "scripts_only" || !swAutoBoot.isChecked) {
+                    "完成并进入主界面"
+                } else {
+                    "下一步：首次启动守望"
+                }
+            }
+            "failed", "cancelled" -> {
+                stopInstallPolling()
+                HaosService.updateInstallProgress(this, null)
+                val cancelled = st.state == "cancelled"
+                tvDeployTitle.text = if (cancelled) "部署已取消" else "部署中断：$activeTitle"
+                tvDeployMsg.text = if (cancelled) {
+                    "已安全清理临时文件，已下载的原始压缩包与已有镜像均已保留。"
+                } else {
+                    "可修复网络或空间问题后点击「断点重试」，已完成的阶段会自动跳过。"
+                }
+                tvDeployStateBadge.text = if (cancelled) "已取消" else "失败"
+                tvDeployStateBadge.background = themeDrawable(if (cancelled) R.drawable.bg_pill_caution else R.drawable.bg_pill_bad)
+                tvDeployStateBadge.setTextColor(themeColor(if (cancelled) R.color.caution else R.color.warn))
+                pbDeployOverall.setIndicatorColor(themeColor(if (cancelled) R.color.caution else R.color.warn))
+                if (st.error.isNotBlank()) {
+                    tvDeployError.visibility = View.VISIBLE
+                    tvDeployError.text = st.error
+                }
+
+                btnInstallCancel.visibility = View.GONE
+                btnStep3Back.visibility = View.VISIBLE
+                btnInstallResume.visibility = View.VISIBLE
+                btnStep3Next.visibility = View.GONE
+            }
+        }
+
+        renderDeployStageRows(st.stages)
+    }
+
+    private fun renderDeployStageRows(stages: List<InstallStage>) {
+        val byId = stages.associateBy { it.id }
+        llDeployStages.removeAllViews()
+        for (id in SetupWizardLogic.DEPLOY_STAGES) {
+            val st = byId[id] ?: InstallStage(id, "pending", 0, "")
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = themeDrawable(R.drawable.bg_metric_tile)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+
+            val top = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(TextView(this).apply {
+                text = SetupWizardLogic.stageTitle(id)
+                setTextColor(themeColor(R.color.text_primary))
+                TypographyApplier.styleText(this, weight = 500, baseSp = 13f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val (bgRes, fgRes) = when (st.status) {
+                "done" -> R.drawable.bg_pill_ok to R.color.ok
+                "running" -> R.drawable.bg_pill_info to R.color.primary
+                "warn", "cancelled" -> R.drawable.bg_pill_caution to R.color.caution
+                "failed" -> R.drawable.bg_pill_bad to R.color.warn
+                else -> R.drawable.bg_pill_idle to R.color.text_secondary
+            }
+            top.addView(TextView(this).apply {
+                text = SetupWizardLogic.stageStatusLabel(st.status, st.progressPct)
+                background = themeDrawable(bgRes)
+                setTextColor(themeColor(fgRes))
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                TypographyApplier.styleText(this, weight = 600, baseSp = 11.5f)
+            })
+            card.addView(top)
+
+            if (st.message.isNotBlank()) {
+                card.addView(TextView(this).apply {
+                    text = st.message
+                    setTextColor(themeColor(R.color.text_secondary))
+                    setPadding(0, dp(3), 0, 0)
+                    TypographyApplier.styleText(this, weight = 400, baseSp = 11.5f)
+                })
+            }
+            llDeployStages.addView(card)
+        }
+    }
+
+    private fun applyInstallLogDelta(delta: LogDelta, requestedOffset: Long) {
+        installLogOffset = delta.offset
+        if (!delta.reset && requestedOffset >= 0 && delta.text.isEmpty()) return
+        if (delta.reset || requestedOffset < 0) {
+            installLogBuf.setLength(0)
+            installLogBuf.append(delta.text)
+        } else {
+            installLogBuf.append(delta.text)
+            if (installLogBuf.length > 80_000) {
+                installLogBuf.delete(0, installLogBuf.length - 80_000)
+            }
+        }
+        tvInstallLogSummary.text = if (installLogExpanded) "收起 · ${installLogBuf.length} 字符" else "展开 · ${installLogBuf.length} 字符"
+        val snapshot = installLogBuf.toString().ifBlank { "等待输出…" }
+        val gen = ++installHighlightGen
+        val pal = logPalette
+        Actions.compute({ LogHighlight.build(snapshot, pal) }) { cs ->
+            if (isFinishing || isDestroyed || gen != installHighlightGen) return@compute
+            tvInstallLog.text = cs
+            if (installLogExpanded) {
+                svInstallLog.post {
+                    val contentH = tvInstallLog.height + svInstallLog.paddingTop + svInstallLog.paddingBottom
+                    svInstallLog.scrollTo(0, (contentH - svInstallLog.height).coerceAtLeast(0))
+                }
+            }
+        }
+    }
+
+    private fun toggleInstallLog() {
+        installLogExpanded = !installLogExpanded
+        tvInstallLogSummary.text = if (installLogExpanded) "收起 · ${installLogBuf.length} 字符" else "展开 · ${installLogBuf.length} 字符"
+        animateCollapseView(
+            target = frameInstallLog,
+            chevron = ivInstallLogChevron,
+            expanded = installLogExpanded,
+            previous = installLogAnimator,
+            fixedExpandedPx = dp(220)
+        ) { installLogAnimator = it }
+    }
+
+    private fun confirmCancelInstall() {
+        alertDialogBuilder()
+            .setTitle("取消部署任务")
+            .setMessage("将安全停止后台安装任务并清理临时文件（不会删除已下载的原始压缩包或已有 haos.img）。确定取消？")
+            .setNegativeButton("继续部署", null)
+            .setPositiveButton("确定取消") { _, _ ->
+                btnInstallCancel.isEnabled = false
+                Actions.compute({ HaosCtl.installCancel() }) {
+                    if (isFinishing || isDestroyed) return@compute
+                    btnInstallCancel.isEnabled = true
+                    HaosService.updateInstallProgress(this, null)
+                    fetchInstallTick()
+                }
+            }
+            .show()
+    }
+
+    // ---------------- Step 4: First Boot Watch ----------------
+
+    private fun enterStep4AndBoot() {
+        goToStep(4)
+        if (!bootStartedAutomatically) {
+            bootStartedAutomatically = true
+            val st = lastStatus ?: StatusStore.latest().status
+            if (st?.qemuRunning != true) {
+                triggerBootStart()
+            }
+        }
+    }
+
+    private fun triggerBootStart() {
+        btnBootStart.isEnabled = false
+        tvBootSummary.text = "正在执行 haosctl start 拉起 QEMU / HAOS…"
+        val started = Actions.run("启动 HAOS", { HaosCtl.start() }) { r ->
+            if (isFinishing || isDestroyed) return@run
+            btnBootStart.isEnabled = true
+            if (!r.ok) {
+                tvBootSummary.text = "启动失败 rc=${r.code}：${r.text().take(300)}"
+                btnBootStart.visibility = View.VISIBLE
+            } else {
+                tvBootSummary.text = "QEMU 已拉起，正在监听串口启动里程碑…"
+                StatusStore.refresh()
+            }
+        }
+        if (!started) {
+            btnBootStart.isEnabled = true
+            tvBootSummary.text = "有其他操作正在执行，请稍候重试"
+        }
+    }
+
+    private fun startBootPolling() {
+        handler.removeCallbacks(pollBootRunnable)
+        handler.post(pollBootRunnable)
+    }
+
+    private fun stopBootPolling() {
+        handler.removeCallbacks(pollBootRunnable)
+    }
+
+    override fun onStatus(s: StatusStore.Snapshot) {
+        lastStatus = s.status
+        if (currentStep == 4 && !isFinishing && !isDestroyed) {
+            renderBootStage(s.status)
+        }
+    }
+
+    private fun renderBootStage(st: Status?) {
+        val stage = st?.bootStage ?: "stopped"
+        val running = st?.qemuRunning == true
+        val http = st?.uiHttp ?: 0
+        val idx = SetupWizardLogic.bootMilestoneIndex(stage, running, http)
+        val isReady = idx >= 5
+
+        when {
+            isReady -> {
+                tvBootTitle.text = "Home Assistant 已就绪"
+                tvBootTitle.setTextColor(themeColor(R.color.ok))
+                tvBootHttpBadge.text = if (http > 0) "HTTP $http" else "就绪"
+                tvBootHttpBadge.background = themeDrawable(R.drawable.bg_pill_ok)
+                tvBootHttpBadge.setTextColor(themeColor(R.color.ok))
+                val ip = st?.lanIp?.takeIf { it.isNotBlank() } ?: "127.0.0.1"
+                val port = st?.uiPort?.takeIf { it in 1..65535 } ?: 8123
+                tvBootSummary.text = "访问地址：http://$ip:$port/ · PID ${st?.qemuPid ?: 0}"
+                btnOpenHa.visibility = View.VISIBLE
+                btnBootStart.visibility = View.GONE
+            }
+            idx == -2 -> {
+                tvBootTitle.text = "进入 Rescue 恢复模式"
+                tvBootTitle.setTextColor(themeColor(R.color.warn))
+                tvBootHttpBadge.text = "A_TRY ${st?.aTry ?: "?"}"
+                tvBootHttpBadge.background = themeDrawable(R.drawable.bg_pill_bad)
+                tvBootHttpBadge.setTextColor(themeColor(R.color.warn))
+                tvBootSummary.text = "检测到 HAOS 进入 rescue 模式；可点击下方按钮重启以自动重置 A_TRY=0。"
+                btnOpenHa.visibility = View.GONE
+                btnBootStart.visibility = View.VISIBLE
+                btnBootStart.text = "重启 HAOS（重置 A_TRY）"
+                btnBootStart.setOnClickListener {
+                    Actions.run("重启 HAOS", { HaosCtl.restart(force = true) }) {
+                        StatusStore.refresh()
+                    }
+                }
+            }
+            idx == -1 -> {
+                tvBootTitle.text = "HAOS 未运行"
+                tvBootTitle.setTextColor(themeColor(R.color.text_secondary))
+                tvBootHttpBadge.text = "已停止"
+                tvBootHttpBadge.background = themeDrawable(R.drawable.bg_pill_idle)
+                tvBootHttpBadge.setTextColor(themeColor(R.color.text_secondary))
+                tvBootSummary.text = "点击下方按钮启动 HAOS，向导将持续跟踪首次启动里程碑。"
+                btnOpenHa.visibility = View.GONE
+                btnBootStart.visibility = View.VISIBLE
+                btnBootStart.text = "启动 HAOS"
+                btnBootStart.setOnClickListener { triggerBootStart() }
+            }
+            else -> {
+                val curM = SetupWizardLogic.BOOT_MILESTONES.getOrNull(idx)
+                tvBootTitle.text = curM?.title ?: "正在启动 HAOS"
+                tvBootTitle.setTextColor(themeColor(R.color.primary))
+                tvBootHttpBadge.text = "启动中"
+                tvBootHttpBadge.background = themeDrawable(R.drawable.bg_pill_info)
+                tvBootHttpBadge.setTextColor(themeColor(R.color.primary))
+                val up = st?.let {
+                    val sec = if (it.guestUptimeSec > 0) it.guestUptimeSec else it.elapsedSec
+                    if (sec > 0) "已运行 ${StatusPhase.fmt(sec)}" else "刚启动"
+                } ?: "同步中"
+                tvBootSummary.text = "PID ${st?.qemuPid ?: 0} · $up · 启动轮次 ${st?.rounds ?: 0} · 重启 ${st?.reboots ?: 0} 次"
+                btnOpenHa.visibility = View.GONE
+                btnBootStart.visibility = View.GONE
+            }
+        }
+
+        llBootMilestones.removeAllViews()
+        SetupWizardLogic.BOOT_MILESTONES.forEachIndexed { i, m ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = themeDrawable(R.drawable.bg_metric_tile)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+
+            val top = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(TextView(this).apply {
+                text = "${i + 1}. ${m.title}"
+                setTextColor(themeColor(R.color.text_primary))
+                TypographyApplier.styleText(this, weight = if (i == idx) 600 else 500, baseSp = 13f)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val (badge, bgRes, fgRes) = when {
+                isReady || (idx > i && idx >= 0) -> Triple("已完成", R.drawable.bg_pill_ok, R.color.ok)
+                idx == i -> Triple("进行中", R.drawable.bg_pill_info, R.color.primary)
+                else -> Triple("等待中", R.drawable.bg_pill_idle, R.color.text_secondary)
+            }
+            top.addView(TextView(this).apply {
+                text = badge
+                background = themeDrawable(bgRes)
+                setTextColor(themeColor(fgRes))
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                TypographyApplier.styleText(this, weight = 600, baseSp = 11.5f)
+            })
+            card.addView(top)
+
+            card.addView(TextView(this).apply {
+                text = m.detail
+                setTextColor(themeColor(R.color.text_secondary))
+                setPadding(0, dp(3), 0, 0)
+                TypographyApplier.styleText(this, weight = 400, baseSp = 11.5f)
+            })
+            llBootMilestones.addView(card)
+        }
+    }
+
+    private fun openHaWebUi() {
+        val st = lastStatus ?: StatusStore.latest().status
+        val ip = st?.lanIp?.takeIf { it.isNotBlank() } ?: "127.0.0.1"
+        val port = st?.uiPort?.takeIf { it in 1..65535 } ?: 8123
+        openUrl("http://$ip:$port/")
+    }
+
+    private fun enterMainApp(tab: Int) {
+        val intent = Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_TAB, tab)
+            .putExtra(MainActivity.EXTRA_SKIP_PREFLIGHT, true)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        startActivity(intent)
+        finish()
+    }
+
+    // ---------------- Shared UI Helpers ----------------
+
+    private fun animateCollapseView(
+        target: View,
+        chevron: ImageView,
+        expanded: Boolean,
+        previous: ValueAnimator?,
+        fixedExpandedPx: Int? = null,
+        store: (ValueAnimator?) -> Unit
+    ) {
+        previous?.cancel()
+        store(null)
+        chevron.animate().cancel()
+        chevron.animate()
+            .rotation(if (expanded) 90f else 0f)
+            .setDuration(220L)
+            .setInterpolator(FastOutSlowInInterpolator())
+            .start()
+
+        val fullH = fixedExpandedPx ?: run {
+            val w = (target.parent as? View)?.let { it.width - it.paddingStart - it.paddingEnd }
+                ?.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(64))
+            target.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            target.measuredHeight.coerceAtLeast(1)
+        }
+        val startH = if (target.visibility == View.VISIBLE) target.height else 0
+        val endH = if (expanded) fullH else 0
+
+        if (expanded && target.visibility != View.VISIBLE) {
+            target.layoutParams = target.layoutParams.apply { height = 0 }
+            target.alpha = 0f
+            target.visibility = View.VISIBLE
+        }
+        if (startH == endH) {
+            if (!expanded) target.visibility = View.GONE
+            target.alpha = 1f
+            target.layoutParams = target.layoutParams.apply {
+                height = fixedExpandedPx ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            return
+        }
+
+        val anim = ValueAnimator.ofInt(startH, endH).apply {
+            duration = 220L
+            interpolator = FastOutSlowInInterpolator()
+            var cancelled = false
+            addUpdateListener { a ->
+                val h = a.animatedValue as Int
+                target.layoutParams = target.layoutParams.apply { height = h }
+                target.alpha = (h.toFloat() / fullH.coerceAtLeast(1)).coerceIn(0f, 1f)
+                target.requestLayout()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled) return
+                    if (!expanded) {
+                        target.visibility = View.GONE
+                    }
+                    target.alpha = 1f
+                    target.layoutParams = target.layoutParams.apply {
+                        height = fixedExpandedPx ?: ViewGroup.LayoutParams.WRAP_CONTENT
+                    }
+                    target.requestLayout()
+                }
+            })
+            start()
+        }
+        store(anim)
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            Toast.makeText(this, "无法打开浏览器：${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        const val EXTRA_FROM_SETTINGS = "from_settings"
+        const val EXTRA_RESUME_RUNNING = "resume_running"
+        private const val REQ_TERMUX_PERM = 2001
+        private const val INSTALL_POLL_MS = 1500L
+        private const val BOOT_POLL_MS = 5000L
+    }
+}

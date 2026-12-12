@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="appFont400" format="reference|string" />
+    <attr name="appFont500" format="reference|string" />
+    <attr name="appFont600" format="reference|string" />
+    <attr name="appFont700" format="reference|string" />
+</resources>
