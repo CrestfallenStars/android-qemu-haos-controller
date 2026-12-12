@@ -1,20 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 概览（选中）：四象限仪表盘，实心 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Dashboard 4-tile filled -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M4,3 H9 A1,1 0 0 1 10,4 V11 A1,1 0 0 1 9,12 H4 A1,1 0 0 1 3,11 V4 A1,1 0 0 1 4,3 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M15,3 H20 A1,1 0 0 1 21,4 V7 A1,1 0 0 1 20,8 H15 A1,1 0 0 1 14,7 V4 A1,1 0 0 1 15,3 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M15,12 H20 A1,1 0 0 1 21,13 V20 A1,1 0 0 1 20,21 H15 A1,1 0 0 1 14,20 V13 A1,1 0 0 1 15,12 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M4,16 H9 A1,1 0 0 1 10,17 V20 A1,1 0 0 1 9,21 H4 A1,1 0 0 1 3,20 V17 A1,1 0 0 1 4,16 Z" />
+        android:fillColor="#000000"
+        android:pathData="M5,3.5h5a1.5,1.5 0 0,1 1.5,1.5v5A1.5,1.5 0 0,1 10,11.5H5A1.5,1.5 0 0,1 3.5,10V5A1.5,1.5 0 0,1 5,3.5zM14,3.5h5a1.5,1.5 0 0,1 1.5,1.5v5A1.5,1.5 0 0,1 19,11.5h-5A1.5,1.5 0 0,1 12.5,10V5A1.5,1.5 0 0,1 14,3.5zM5,12.5h5a1.5,1.5 0 0,1 1.5,1.5v5A1.5,1.5 0 0,1 10,20.5H5A1.5,1.5 0 0,1 3.5,19v-5A1.5,1.5 0 0,1 5,12.5zM14,12.5h5a1.5,1.5 0 0,1 1.5,1.5v5A1.5,1.5 0 0,1 19,20.5h-5A1.5,1.5 0 0,1 12.5,19v-5A1.5,1.5 0 0,1 14,12.5z" />
 </vector>

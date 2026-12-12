@@ -12,8 +12,8 @@
         android:gravity="center_vertical"
         android:paddingStart="12dp"
         android:paddingEnd="16dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
         android:background="@color/surface">
 
         <ImageButton
@@ -27,13 +27,11 @@
             android:src="@drawable/ic_arrow_back" />
 
         <TextView
+            style="@style/PageTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:text="高级设置"
-            android:textSize="18sp"
-            android:fontFamily="@font/app_font_700"
-            android:textColor="@color/text_primary" />
+            android:text="高级与诊断工具" />
     </LinearLayout>
 
     <View
@@ -51,6 +49,7 @@
             android:orientation="vertical"
             android:padding="16dp">
 
+            <!-- Doctor Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -58,21 +57,18 @@
                 android:padding="16dp"
                 android:background="@drawable/bg_card">
 
-                <TextView
-                    style="@style/CardTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="环境自检" />
+                <TextView style="@style/CardTitle" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:text="环境自检 (doctor)" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="检查 root、Termux 工具、QEMU、镜像、端口、swap 等，输出逐项 OK/FAIL，用于排查环境问题。"
+                    android:text="逐项校验 root、Termux 工具链、固件、镜像、端口、swap 与磁盘余量。"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnDoctor"
                     style="@style/PrimaryButton"
                     android:layout_width="match_parent"
@@ -84,13 +80,17 @@
                     android:id="@+id/tvDoctorResult"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
+                    android:padding="10dp"
+                    android:background="@drawable/bg_code_box"
                     android:fontFamily="monospace"
                     android:textSize="11sp"
                     android:textColor="@color/text_primary"
-                    android:textIsSelectable="true" />
+                    android:textIsSelectable="true"
+                    android:visibility="gone" />
             </LinearLayout>
 
+            <!-- Network Diagnostics Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -99,17 +99,14 @@
                 android:padding="16dp"
                 android:background="@drawable/bg_card">
 
-                <TextView
-                    style="@style/CardTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="网络与解析诊断" />
+                <TextView style="@style/CardTitle" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:text="网络与 DNS 诊断" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="排查访问不到域名、内部名称（homeassistant / supervisor / add-on）解析失败、DNS 超时、反向解析噪声，以及自定义集成报错。不是 Haier 专用。\n\n快速诊断：只读宿主串口日志与端口，并探测手机 DNS 上游，不影响运行。\n深入诊断：额外通过 guest 串口读取 Supervisor DNS 配置（ha dns info / dns.json / coredns.json）并在 homeassistant 容器内测试解析；串口被占用时会失败，但不影响 HA。"
+                    android:text="快速模式只读宿主日志并探测手机 DNS 上游；深入模式通过串口读取 Supervisor DNS 与容器内解析状态（与其它串口任务自动互斥）。"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
@@ -119,7 +116,7 @@
                     android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
-                    <Button
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnDiagRun"
                         style="@style/PrimaryButton"
                         android:layout_width="0dp"
@@ -127,24 +124,24 @@
                         android:layout_weight="1"
                         android:text="快速诊断" />
 
-                    <Button
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnDiagDeep"
-                        style="@style/SoftButton"
+                        style="@style/TonalAccentButton"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="10dp"
                         android:text="深入诊断" />
                 </LinearLayout>
 
                 <TextView
                     android:id="@+id/tvDiagSummary"
+                    style="@style/CardValueStrong"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:textSize="14sp"
-                    android:fontFamily="@font/app_font_600"
-                    android:textColor="@color/text_secondary" />
+                    android:textColor="@color/text_secondary"
+                    android:visibility="gone" />
 
                 <LinearLayout
                     android:id="@+id/llDiagFindings"
@@ -153,7 +150,7 @@
                     android:layout_marginTop="4dp"
                     android:orientation="vertical" />
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnDiagDetail"
                     style="@style/LinkButton"
                     android:layout_width="wrap_content"
@@ -168,13 +165,16 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
+                    android:padding="10dp"
+                    android:background="@drawable/bg_code_box"
                     android:fontFamily="monospace"
-                    android:textSize="10sp"
+                    android:textSize="10.5sp"
                     android:textColor="@color/text_secondary"
                     android:textIsSelectable="true"
                     android:visibility="gone" />
             </LinearLayout>
 
+            <!-- Battery Optimization Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -183,27 +183,24 @@
                 android:padding="16dp"
                 android:background="@drawable/bg_card">
 
-                <TextView
-                    style="@style/CardTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="电池优化白名单" />
+                <TextView style="@style/CardTitle" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:text="电池优化白名单" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="把本应用和 Termux 排除在系统省电清理之外，减少后台被系统杀掉导致 QEMU 中断。可能需要系统弹窗确认。"
+                    android:text="将本应用排除在系统后台省电限制之外，降低锁屏后后台服务被杀的概率。"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBattery"
                     style="@style/SoftButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="打开电池优化设置" />
+                    android:text="申请电池优化白名单" />
 
                 <TextView
                     android:id="@+id/tvBatteryResult"
@@ -212,9 +209,40 @@
                     android:layout_marginTop="8dp"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary"
-                    android:textIsSelectable="true" />
+                    android:visibility="gone" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginBottom="10dp"
+                    android:background="@color/divider" />
+
+                <TextView
+                    style="@style/CardValueStrong"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Android 12+ 子进程限制（幽灵进程杀手）" />
+
+                <TextView
+                    android:id="@+id/tvPhantomStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="检测中…"
+                    android:textSize="12sp"
+                    android:textColor="@color/text_secondary" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPhantomDisable"
+                    style="@style/TonalAccentButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="一键解除子进程限制（Android 12+）" />
             </LinearLayout>
 
+            <!-- Virtual Disk Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -223,37 +251,28 @@
                 android:padding="16dp"
                 android:background="@drawable/bg_card">
 
-                <TextView
-                    style="@style/CardTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="虚拟磁盘" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="raw 稀疏镜像；QEMU 已启用 discard=unmap。guest fstrim 可在线回收；若实际占用不降，说明空闲块本来就是稀疏空洞，需先删除 guest 数据。"
-                    android:textSize="12sp"
-                    android:textColor="@color/text_secondary" />
+                <TextView style="@style/CardTitle" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:text="虚拟磁盘" />
 
                 <TextView
                     android:id="@+id/tvDiskInfo"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:padding="10dp"
+                    android:background="@drawable/bg_metric_tile"
                     android:text="读取中…"
-                    android:textSize="12sp"
+                    android:textSize="12.5sp"
                     android:textColor="@color/text_primary"
                     android:textIsSelectable="true" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
-                    <Button
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnDiskRefresh"
                         style="@style/SoftButton"
                         android:layout_width="0dp"
@@ -261,14 +280,14 @@
                         android:layout_weight="1"
                         android:text="刷新信息" />
 
-                    <Button
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnDiskTrim"
                         style="@style/PrimaryButton"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:layout_marginStart="8dp"
-                        android:text="回收未使用空间" />
+                        android:layout_marginStart="10dp"
+                        android:text="在线 fstrim 回收" />
                 </LinearLayout>
 
                 <TextView
@@ -278,9 +297,11 @@
                     android:layout_marginTop="8dp"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary"
-                    android:textIsSelectable="true" />
+                    android:textIsSelectable="true"
+                    android:visibility="gone" />
             </LinearLayout>
 
+            <!-- QEMU Monitor Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -289,60 +310,49 @@
                 android:padding="16dp"
                 android:background="@drawable/bg_card">
 
-                <TextView
-                    style="@style/CardTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="QEMU monitor（HMP）" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="直接向 QEMU 发送监控命令。info/help/hostfwd_add 可直接执行；system_reset/quit/hostfwd_remove 会二次确认。"
-                    android:textSize="12sp"
-                    android:textColor="@color/text_secondary" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="常用命令（选择后填入下方输入框，不会立即执行）"
-                    android:textSize="12sp"
-                    android:textColor="@color/text_secondary" />
+                <TextView style="@style/CardTitle" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:text="QEMU Monitor (HMP)" />
 
                 <Spinner
                     android:id="@+id/spCommonCmd"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" />
 
                 <EditText
                     android:id="@+id/etCmd"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:padding="10dp"
+                    android:background="@drawable/bg_code_box"
                     android:fontFamily="monospace"
+                    android:textSize="13sp"
                     android:hint="info usernet" />
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSend"
                     style="@style/PrimaryButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:text="执行命令" />
 
                 <TextView
                     android:id="@+id/tvMonitorResult"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
+                    android:padding="10dp"
+                    android:background="@drawable/bg_code_box"
                     android:fontFamily="monospace"
                     android:textSize="11sp"
-                    android:textColor="@color/text_secondary"
-                    android:textIsSelectable="true" />
+                    android:textColor="@color/text_primary"
+                    android:textIsSelectable="true"
+                    android:visibility="gone" />
             </LinearLayout>
 
+            <!-- mDNS Services Raw Table Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -351,33 +361,24 @@
                 android:padding="16dp"
                 android:background="@drawable/bg_card">
 
-                <TextView
-                    style="@style/CardTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="mDNS 服务表（高级）" />
+                <TextView style="@style/CardTitle" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:text="mDNS 服务表（原始编辑）" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="直接编辑 hk_mdns.services.txt。一般用户不需要手动改，优先用服务页的自动探测。保存前会先校验；校验失败不会改动线上服务。"
+                    android:text="通过 haosctl mdns set 先校验再原子替换并重载；校验不通过不会改动线上服务表。"
                     android:textSize="12sp"
-                    android:textColor="@color/text_secondary" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="HomeKit：type|instance|port|md|id|c#|s#|ff|ci|sf|sh\n通用：type|instance|port|txt"
-                    android:textSize="11sp"
                     android:textColor="@color/text_secondary" />
 
                 <EditText
                     android:id="@+id/etServices"
                     android:layout_width="match_parent"
-                    android:layout_height="220dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="200dp"
+                    android:layout_marginTop="8dp"
+                    android:padding="10dp"
+                    android:background="@drawable/bg_code_box"
                     android:gravity="top"
                     android:inputType="textMultiLine"
                     android:fontFamily="monospace"
@@ -386,34 +387,34 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
-                    <Button
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnLoadTable"
                         style="@style/SoftButton"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="重新载入服务表" />
+                        android:text="重新载入" />
 
-                    <Button
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnReloadMdns"
                         style="@style/SoftButton"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="10dp"
                         android:text="仅重载 mDNS" />
                 </LinearLayout>
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSaveReload"
                     style="@style/PrimaryButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="保存并重载 mDNS" />
+                    android:layout_marginTop="10dp"
+                    android:text="校验保存并重载 mDNS" />
 
                 <TextView
                     android:id="@+id/tvEditorMsg"

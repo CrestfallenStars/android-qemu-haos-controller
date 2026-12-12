@@ -10,8 +10,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Single source of truth for `haosctl status --json`.
  *
- * The foreground service starts it; every screen subscribes and gets the same
- * snapshot, so we poll once per interval instead of once per page.
+ * Keeps [Snapshot.at] pinned to the last *successful* fetch so failed polls never
+ * fabricate a fresh timestamp, and surfaces [Snapshot.error] even when stale data exists.
  */
 object StatusStore {
 
@@ -47,8 +47,10 @@ object StatusStore {
     }
 
     fun refresh() {
-        synchronized(lock) { ensureLocked() }
-        exec?.execute { poll() }
+        synchronized(lock) {
+            ensureLocked()
+            exec?.execute { poll() }
+        }
     }
 
     fun latest(): Snapshot = latest
@@ -72,17 +74,15 @@ object StatusStore {
     }
 
     private fun poll() {
-        if (latest.status == null) {
-            publish(Snapshot(null, latest.error, true, latest.at, latest.uiFailStreak))
-        }
         val prev = latest
+        if (prev.status == null) {
+            publish(Snapshot(null, prev.error, true, prev.at, prev.uiFailStreak))
+        }
         val status = try {
             HaosCtl.status()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
-        // Debounce HA UI timeouts: one failed curl should not turn a running
-        // system into "UI 未响应"; require a few consecutive failures.
         val streak = if (status != null && status.qemuRunning && status.uiHttp == 0) {
             prev.uiFailStreak + 1
         } else {
@@ -91,7 +91,19 @@ object StatusStore {
         val snap = if (status != null) {
             Snapshot(status, null, false, System.currentTimeMillis(), streak)
         } else {
-            Snapshot(prev.status, "无法读取状态（检查 root / Termux）", false, System.currentTimeMillis(), 0)
+            // Preserve prev.at so UI accurately shows when data was last fresh
+            val errMsg = when (RootShell.activeMode()) {
+                TransportMode.ROOT -> "无法读取状态（检查 Root / Termux）"
+                TransportMode.TERMUX_NON_ROOT -> "无法连接 Termux 桥接（请确认已启用 allow-external-apps）"
+                TransportMode.UNAVAILABLE -> "未检测到 Root 或 Termux 授权（请检查权限或安装 Termux）"
+            }
+            Snapshot(
+                status = prev.status,
+                error = errMsg,
+                loading = false,
+                at = prev.at,
+                uiFailStreak = prev.uiFailStreak
+            )
         }
         publish(snap)
     }

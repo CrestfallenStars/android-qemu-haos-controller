@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TypographyApplier view tags -->
+    <item name="tag_typo_base_sp" type="id" />
+    <item name="tag_typo_weight" type="id" />
+    <item name="tag_typo_mono" type="id" />
+
+    <!-- ThemeApplier view tags -->
+    <item name="tag_theme_bg_role" type="id" />
+    <item name="tag_theme_bg_hash" type="id" />
+    <item name="tag_theme_fg_role" type="id" />
+    <item name="tag_theme_hint_role" type="id" />
+</resources>

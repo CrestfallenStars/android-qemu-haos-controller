@@ -1,32 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#1565C0</color>
-    <color name="button_primary">#1565C0</color>
-    <color name="button_danger">#C62828</color>
-    <color name="primaryDark">#0D47A1</color>
-    <color name="accent">#00897B</color>
-    <color name="bg">#F3F5F9</color>
+    <!-- Refined Slate + Home Assistant Ocean Blue (Light) -->
+    <color name="primary">#0284C7</color>
+    <color name="primaryDark">#0369A1</color>
+    <color name="primary_container">#E0F2FE</color>
+    <color name="on_primary_container">#0C4A6E</color>
+    <color name="button_primary">#0284C7</color>
+    <color name="button_danger">#DC2626</color>
+    <color name="danger_container">#FEE2E2</color>
+    <color name="accent">#0D9488</color>
+
+    <color name="bg">#F5F7FB</color>
     <color name="surface">#FFFFFF</color>
-    <color name="text_primary">#141A21</color>
+    <color name="surface_subtle">#F1F5F9</color>
+    <color name="text_primary">#0F172A</color>
     <color name="text_secondary">#64748B</color>
-    <color name="divider">#E2E8F0</color>
-    <color name="ok">#2E7D32</color>
-    <color name="ok_bg">#E8F5E9</color>
-    <color name="warn">#C62828</color>
-    <color name="warn_bg">#FDECEA</color>
+    <color name="divider">#E5EBF3</color>
+    <color name="guide_rail">#CBD5E1</color>
+    <color name="progress_track">#E2E8F0</color>
+
+    <!-- Semantic Status Palette -->
+    <color name="ok">#15803D</color>
+    <color name="ok_bg">#DCFCE7</color>
+    <color name="warn">#DC2626</color>
+    <color name="warn_bg">#FEE2E2</color>
     <color name="caution">#B45309</color>
     <color name="caution_bg">#FEF3C7</color>
-    <color name="idle_bg">#EEF2F7</color>
-    <color name="info_bg">#E3F2FD</color>
+    <color name="idle_bg">#EEF2F6</color>
+    <color name="info_bg">#E0F2FE</color>
     <color name="muted">#94A3B8</color>
-    <color name="nav_selected">#1565C0</color>
-    <color name="nav_normal">#94A3B8</color>
 
-    <!-- 日志终端面板配色：面板本身始终是深色，不随主题切换 -->
-    <color name="log_ts">#8FA3BF</color>
-    <color name="log_info">#7DD3FC</color>
+    <!-- Bottom Navigation -->
+    <color name="nav_selected">#0284C7</color>
+    <color name="nav_normal">#64748B</color>
+    <color name="nav_indicator">#E0F2FE</color>
+
+    <!-- Terminal Log Surface (always dark) -->
+    <color name="log_bg">#0B1120</color>
+    <color name="log_border">#1E293B</color>
+    <color name="log_text">#E2E8F0</color>
+    <color name="log_ts">#7C93B0</color>
+    <color name="log_info">#38BDF8</color>
     <color name="log_warn">#FBBF24</color>
     <color name="log_error">#F87171</color>
-    <color name="log_proc">#5EEAD4</color>
-    <color name="log_http">#86EFAC</color>
+    <color name="log_proc">#2DD4BF</color>
+    <color name="log_http">#4ADE80</color>
 </resources>

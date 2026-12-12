@@ -1,20 +1,51 @@
 package com.haos.ctl
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.transition.ChangeBounds
+import android.transition.TransitionManager
+import android.view.ContextThemeWrapper
 import android.view.View
+import android.view.ViewGroup
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 
 /**
- * Applies the selected theme overlay (bundled font) and font scale, and reloads
- * activities when a typography preference changes elsewhere in the app.
+ * Base activity implementing single-window, zero-recreation live typography and
+ * theme transitions (in-place updates, zero bitmap overlays).
  */
 open class BaseActivity : AppCompatActivity() {
 
     private var appliedFontGeneration = -1
+    private var appliedDarkMode = false
+    private var currentPalette: ThemePalette? = null
+    private var refPalette: ThemePalette? = null
+    private var themedResContext: Context? = null
+    private var themeAnimator: ValueAnimator? = null
+
+    private val fragmentLifecycleSync = object : FragmentManager.FragmentLifecycleCallbacks() {
+        override fun onFragmentViewCreated(
+            fm: FragmentManager,
+            f: Fragment,
+            v: View,
+            savedInstanceState: Bundle?
+        ) {
+            TypographyApplier.applyToTree(v, this@BaseActivity)
+            val cur = currentPalette ?: return
+            val ref = refPalette ?: cur
+            ThemeApplier.applyToTree(v, cur, refPalette = ref)
+        }
+    }
 
     override fun attachBaseContext(newBase: Context) {
         val context = if (UiPrefs.followSystemFontScale(newBase)) {
@@ -31,9 +62,23 @@ open class BaseActivity : AppCompatActivity() {
         appliedFontGeneration = UiPrefs.fontGeneration(this)
         setTheme(if (UiPrefs.useCustomFont(this)) R.style.AppTheme_CustomFont else R.style.AppTheme)
         super.onCreate(savedInstanceState)
-        fadeContentIn()
-        // 首帧画好后撤掉切主题时铺的幕布
-        window.decorView.postDelayed({ CurtainActivity.contentReady() }, 40L)
+
+        appliedDarkMode = UiPrefs.isDarkEffective(this, resources.configuration)
+        rebuildThemedResContext(appliedDarkMode)
+        val initial = ThemePalette.forMode(this, appliedDarkMode)
+        currentPalette = initial
+        refPalette = initial
+        ThemeApplier.applyWindow(this, initial, finalLightBars = !appliedDarkMode)
+
+        supportFragmentManager.registerFragmentLifecycleCallbacks(fragmentLifecycleSync, true)
+    }
+
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        val content = contentRoot() ?: return
+        TypographyApplier.applyToTree(content, this)
+        val pal = currentPalette ?: return
+        ThemeApplier.applyToTree(content, pal, refPalette = pal)
     }
 
     override fun onResume() {
@@ -41,78 +86,182 @@ open class BaseActivity : AppCompatActivity() {
         val generation = UiPrefs.fontGeneration(this)
         if (generation != appliedFontGeneration) {
             appliedFontGeneration = generation
-            recreateSmoothly()
+            applyTypographyInPlace(animate = false)
+        }
+        val targetDark = UiPrefs.isDarkEffective(this)
+        if (targetDark != appliedDarkMode) {
+            applyThemeInPlace(targetDark, animate = false)
         }
     }
 
-    // ---------------- 平滑重建 ----------------
-    //
-    // 重建界面时窗口会被销毁再创建，中间那一帧什么都没有，看起来就是「闪黑一下」。
-    // 做法：先把窗口底色铺成目标主题的底色，再把内容淡出（露出底色），
-    // 然后重建；新界面把内容从 0 淡入。整个过程没有空白帧，只有一次颜色过渡。
-
-    /** 切换字号/字体等需要重建的场景。 */
-    protected fun recreateSmoothly(targetNightMode: Int? = null) {
-        fadeContentOut {
-            prepareRecreateBackdrop(targetNightMode)
-            recreate()
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val targetDark = UiPrefs.isDarkEffective(this, newConfig)
+        if (targetDark != appliedDarkMode) {
+            // Animate when in foreground (RESUMED); apply immediately when in background
+            val isResumed = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            applyThemeInPlace(targetDark, animate = isResumed)
         }
     }
 
-    /** 切换深浅色：交给 AppCompat 重建全部活动，期间用同色幕布盖住没有窗口的空档。 */
-    protected fun switchNightModeSmoothly(targetNightMode: Int) {
-        val bg = backgroundFor(targetNightMode)
-        fadeContentOut {
-            runCatching { window.setBackgroundDrawable(ColorDrawable(bg)) }
-            CurtainActivity.show(this, bg)
-            // 等幕布真正显示出来再重建，否则重建可能先于幕布首帧
-            window.decorView.postDelayed({
-                AppCompatDelegate.setDefaultNightMode(targetNightMode)
-            }, 90L)
+    override fun onDestroy() {
+        themeAnimator?.cancel()
+        themeAnimator = null
+        supportFragmentManager.unregisterFragmentLifecycleCallbacks(fragmentLifecycleSync)
+        super.onDestroy()
+    }
+
+    /** Returns the latest active [ThemePalette] for dynamic view styling. */
+    fun activePalette(): ThemePalette =
+        currentPalette ?: ThemePalette.forMode(this, UiPrefs.isDarkEffective(this))
+
+    /** Updates bundled vs system font family and/or scale in-place with zero Activity recreation. */
+    fun applyTypographyInPlace(
+        animate: Boolean = true,
+        overrideScale: Float? = null
+    ) {
+        appliedFontGeneration = UiPrefs.fontGeneration(this)
+        val content = contentRoot() ?: return
+        val followFont = UiPrefs.followSystemFont(this)
+        val scale = overrideScale ?: UiPrefs.effectiveFontScale(this)
+        if (animate && content is ViewGroup) {
+            val tr = ChangeBounds().apply {
+                duration = 160L
+                interpolator = FastOutSlowInInterpolator()
+            }
+            TransitionManager.beginDelayedTransition(content, tr)
+        }
+        TypographyApplier.applyToTree(
+            root = content,
+            context = this,
+            followSystem = followFont,
+            targetScale = scale
+        )
+    }
+
+    /** Switches light/dark/system mode in-place using a 200ms ArgbEvaluator transition. */
+    fun switchThemeModeInPlace(mode: String) {
+        UiPrefs.setThemeMode(this, mode)
+        val targetNightMode = UiPrefs.nightMode(this)
+        val targetDark = UiPrefs.isDarkEffective(this)
+        if (AppCompatDelegate.getDefaultNightMode() != targetNightMode) {
+            AppCompatDelegate.setDefaultNightMode(targetNightMode)
+        }
+        if (targetDark != appliedDarkMode) {
+            applyThemeInPlace(targetDark, animate = true)
         }
     }
 
-    private fun contentView(): View? = findViewById(android.R.id.content)
+    private fun applyThemeInPlace(targetDark: Boolean, animate: Boolean) {
+        val content = contentRoot()
+        val from = currentPalette ?: ThemePalette.forMode(this, appliedDarkMode)
+        val captureRef = refPalette ?: from
+        if (content != null) {
+            ThemeApplier.captureRoles(content, captureRef)
+        }
 
-    private fun fadeContentOut(onDone: () -> Unit) {
-        val content = contentView()
-        if (content == null) {
-            onDone()
+        val to = ThemePalette.forMode(this, targetDark)
+        appliedDarkMode = targetDark
+        rebuildThemedResContext(targetDark)
+
+        themeAnimator?.cancel()
+        themeAnimator = null
+
+        if (!animate || content == null) {
+            currentPalette = to
+            refPalette = to
+            ThemeApplier.applyWindow(this, to, finalLightBars = !targetDark)
+            if (content != null) ThemeApplier.applyToTree(content, to)
+            notifyThemeUpdated(to)
             return
         }
-        content.animate().cancel()
-        content.animate()
-            .alpha(0f)
-            .setDuration(110L)
-            .withEndAction(onDone)
-            .start()
-    }
 
-    private fun fadeContentIn() {
-        val content = contentView() ?: return
-        content.animate().cancel()
-        content.alpha = 0f
-        content.animate().alpha(1f).setDuration(150L).start()
-    }
+        // Switch system bar icon luminance immediately at midpoint/target so icons stay legible
+        ThemeApplier.applyWindow(this, from, finalLightBars = !targetDark)
 
-    /**
-     * 把窗口底色换成目标主题的底色，这样重建期间看到的是「目标底色」而不是黑屏。
-     */
-    private fun prepareRecreateBackdrop(targetNightMode: Int?) {
-        runCatching {
-            window.setBackgroundDrawable(ColorDrawable(backgroundFor(targetNightMode)))
+        themeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = THEME_ANIM_MS
+            interpolator = FastOutSlowInInterpolator()
+            var cancelled = false
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                val blended = ThemePalette.lerp(from, to, f)
+                currentPalette = blended
+                ThemeApplier.applyWindow(this@BaseActivity, blended, finalLightBars = !targetDark)
+                ThemeApplier.applyToTree(content, blended)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled) return
+                    currentPalette = to
+                    refPalette = to
+                    ThemeApplier.applyWindow(this@BaseActivity, to, finalLightBars = !targetDark)
+                    ThemeApplier.applyToTree(content, to)
+                    notifyThemeUpdated(to)
+                }
+            })
+            start()
         }
     }
 
-    private fun backgroundFor(targetNightMode: Int?): Int {
-        if (targetNightMode == null) return getColor(R.color.bg)
-        val night = when (targetNightMode) {
-            AppCompatDelegate.MODE_NIGHT_YES -> Configuration.UI_MODE_NIGHT_YES
-            AppCompatDelegate.MODE_NIGHT_NO -> Configuration.UI_MODE_NIGHT_NO
-            else -> return getColor(R.color.bg)
+    private fun notifyThemeUpdated(palette: ThemePalette) {
+        onThemeUpdated(palette)
+        for (f in supportFragmentManager.fragments) {
+            if (f is ThemeAware && f.isAdded && f.view != null) {
+                f.onThemeUpdated(palette)
+            }
         }
-        val config = Configuration(resources.configuration)
-        config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
-        return createConfigurationContext(config).getColor(R.color.bg)
+    }
+
+    /** Subclasses override to re-bind any custom dynamic status colors after theme switch. */
+    protected open fun onThemeUpdated(palette: ThemePalette) {}
+
+    private fun rebuildThemedResContext(dark: Boolean) {
+        val cfg = Configuration(resources.configuration)
+        val nightBits = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        cfg.uiMode = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBits
+        themedResContext = createConfigurationContext(cfg)
+    }
+
+    /** Resolves a color strictly from the active light/dark mode (immune to frozen config contexts). */
+    fun themeColor(resId: Int): Int =
+        ContextCompat.getColor(themedResContext ?: this, resId)
+
+    /** Resolves a drawable strictly from the active light/dark mode. */
+    fun themeDrawable(resId: Int): Drawable? =
+        ContextCompat.getDrawable(themedResContext ?: this, resId)?.mutate()
+
+    /** Creates a Context matching current dark/light mode, font family, and font scale for dialogs. */
+    fun themedDialogContext(): Context {
+        val cfg = Configuration(resources.configuration)
+        val nightBits = if (appliedDarkMode) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        cfg.uiMode = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBits
+        cfg.fontScale = UiPrefs.effectiveFontScale(this)
+        val cfgCtx = createConfigurationContext(cfg)
+        val themeRes = if (UiPrefs.useCustomFont(this)) R.style.AppTheme_CustomFont else R.style.AppTheme
+        return ContextThemeWrapper(cfgCtx, themeRes)
+    }
+
+    /** Creates an AlertDialog.Builder synced to current in-place theme and typography. */
+    fun alertDialogBuilder(): AlertDialog.Builder = AlertDialog.Builder(themedDialogContext())
+
+    protected fun contentRoot(): View? = findViewById(android.R.id.content)
+
+    companion object {
+        private const val THEME_ANIM_MS = 200L
     }
 }
+
+/** Extension so Fragments always create AlertDialogs matching current live theme/typography. */
+fun Fragment.alertDialogBuilder(): AlertDialog.Builder =
+    (activity as? BaseActivity)?.alertDialogBuilder() ?: AlertDialog.Builder(requireContext())
+
+fun Fragment.themeColor(resId: Int): Int =
+    (activity as? BaseActivity)?.themeColor(resId) ?: ContextCompat.getColor(requireContext(), resId)
+
+fun Fragment.themeDrawable(resId: Int): Drawable? =
+    (activity as? BaseActivity)?.themeDrawable(resId) ?: ContextCompat.getDrawable(requireContext(), resId)?.mutate()
