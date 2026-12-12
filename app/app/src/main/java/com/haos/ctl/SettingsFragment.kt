@@ -5,11 +5,10 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
+import com.google.android.material.materialswitch.MaterialSwitch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,10 +23,10 @@ class SettingsFragment : Fragment() {
     private lateinit var tvIcountValue: TextView
     private lateinit var tvAccelValue: TextView
     private lateinit var tvSwapValue: TextView
-    private lateinit var cbAutostart: CheckBox
-    private lateinit var cbKeepAwake: CheckBox
-    private lateinit var cbSshd: CheckBox
-    private lateinit var cbResetTry: CheckBox
+    private lateinit var cbAutostart: MaterialSwitch
+    private lateinit var cbKeepAwake: MaterialSwitch
+    private lateinit var cbSshd: MaterialSwitch
+    private lateinit var cbResetTry: MaterialSwitch
     private lateinit var tvPortsSummary: TextView
     private lateinit var tvSettingsMsg: TextView
 
@@ -53,20 +52,20 @@ class SettingsFragment : Fragment() {
         tvPortsSummary = view.findViewById(R.id.tvPortsSummary)
         tvSettingsMsg = view.findViewById(R.id.tvSettingsMsg)
 
-        view.findViewById<Button>(R.id.btnResetDefaults).setOnClickListener { confirmResetDefaults() }
-        view.findViewById<Button>(R.id.btnOpenPorts).setOnClickListener {
+        view.findViewById<View>(R.id.btnResetDefaults).setOnClickListener { confirmResetDefaults() }
+        view.findViewById<View>(R.id.btnOpenPorts).setOnClickListener {
             refreshPortsOnResume = true
             startActivity(Intent(requireContext(), PortsActivity::class.java))
         }
-        view.findViewById<Button>(R.id.btnOpenAdvanced).setOnClickListener {
+        view.findViewById<View>(R.id.btnOpenAdvanced).setOnClickListener {
             startActivity(Intent(requireContext(), AdvancedActivity::class.java))
         }
-        view.findViewById<Button>(R.id.btnOpenAppearance).setOnClickListener {
+        view.findViewById<View>(R.id.btnOpenAppearance).setOnClickListener {
             startActivity(Intent(requireContext(), AppearanceActivity::class.java))
         }
-        view.findViewById<Button>(R.id.btnReload).setOnClickListener { loadConfig() }
-        view.findViewById<Button>(R.id.btnSave).setOnClickListener { save(restart = false) }
-        view.findViewById<Button>(R.id.btnSaveRestart).setOnClickListener { save(restart = true) }
+        view.findViewById<View>(R.id.btnReload).setOnClickListener { loadConfig() }
+        view.findViewById<View>(R.id.btnSave).setOnClickListener { save(restart = false) }
+        view.findViewById<View>(R.id.btnSaveRestart).setOnClickListener { save(restart = true) }
 
         loadConfig()
     }
@@ -79,41 +78,34 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    // ---------------- config ----------------
+    private fun showMsg(msg: String) {
+        tvSettingsMsg.text = msg
+        tvSettingsMsg.visibility = if (msg.isBlank()) View.GONE else View.VISIBLE
+    }
 
     private fun loadConfig() {
-        tvSettingsMsg.text = "读取配置中…"
+        showMsg("读取配置中…")
         Actions.read("读取配置", { HaosCtl.configGet() }) { r ->
-            if (!isAdded) return@read
+            if (!isAdded || view == null) return@read
             if (!r.ok) {
-                tvSettingsMsg.text = "读取配置失败 rc=${r.code}\n" + r.text()
+                showMsg("读取配置失败 rc=${r.code}\n" + r.text())
                 return@read
             }
-            val o = try {
-                JSONObject(r.out)
-            } catch (e: Exception) {
-                null
-            }
+            val o = runCatching { JSONObject(r.out) }.getOrNull()
             if (o == null) {
-                tvSettingsMsg.text = "配置 JSON 解析失败"
+                showMsg("配置 JSON 解析失败")
                 return@read
             }
             cfg = o
             bindConfig(o)
-            tvSettingsMsg.text = "已从 app.config.json 重新载入配置；未保存的修改已丢弃。"
+            showMsg("")
         }
     }
 
     private fun refreshPortsSummary() {
         Actions.read("读取端口摘要", { HaosCtl.configGet() }) { r ->
-            if (!isAdded) return@read
-            if (!r.ok) return@read
-            val o = try {
-                JSONObject(r.out)
-            } catch (e: Exception) {
-                null
-            }
-            o?.let { updatePortsSummary(it) }
+            if (!isAdded || view == null || !r.ok) return@read
+            runCatching { JSONObject(r.out) }.getOrNull()?.let { updatePortsSummary(it) }
         }
     }
 
@@ -124,9 +116,9 @@ class SettingsFragment : Fragment() {
             o.optInt("smp", 1).toString())
         bindRow(R.id.rowCpu, R.id.tvCpuValue, "CPU 型号", cpuChoices(),
             o.optString("cpu", "cortex-a76"))
-        bindRow(R.id.rowSwap, R.id.tvSwapValue, "swap（MB）", swapChoices(),
+        bindRow(R.id.rowSwap, R.id.tvSwapValue, "Swap 大小（MB）", swapChoices(),
             o.optInt("swap_mb", 2048).toString())
-        bindRow(R.id.rowIcount, R.id.tvIcountValue, "icount（时间基准）", icountChoices(),
+        bindRow(R.id.rowIcount, R.id.tvIcountValue, "icount 时间基准", icountChoices(),
             o.optString("icount", "shift=3"))
         bindRow(R.id.rowAccel, R.id.tvAccelValue, "线程模型 / 加速", accelChoices(),
             o.optString("accel", "tcg,thread=single,tb-size=512"))
@@ -145,103 +137,110 @@ class SettingsFragment : Fragment() {
         for (i in 0 until arr.length()) {
             if (arr.optJSONObject(i)?.optBoolean("enabled", true) == true) enabled++
         }
-        tvPortsSummary.text = "共 ${arr.length()} 条，$enabled 条启用"
+        tvPortsSummary.text = "共 ${arr.length()} 条规则，$enabled 条已启用"
     }
 
     private fun confirmResetDefaults() {
         AlertDialog.Builder(requireContext())
             .setTitle("恢复默认运行参数")
             .setMessage(
-                "将把运行参数恢复为推荐值：\n" +
+                "将恢复为推荐参数：\n" +
                     "内存 2048 MB、vCPU 1、cortex-a76、icount shift=3、单线程、swap 2048 MB。\n\n" +
-                    "端口、启动开关和其他设置不变；点「保存配置（不重启）」后生效。"
+                    "端口、启动开关不变；点击保存后写入。"
             )
             .setNegativeButton("取消", null)
             .setPositiveButton("恢复") { _, _ ->
                 bindRow(R.id.rowMem, R.id.tvMemValue, "内存（MB）", memChoices(), "2048")
                 bindRow(R.id.rowSmp, R.id.tvSmpValue, "vCPU 数量（smp）", smpChoices(), "1")
                 bindRow(R.id.rowCpu, R.id.tvCpuValue, "CPU 型号", cpuChoices(), "cortex-a76")
-                bindRow(R.id.rowSwap, R.id.tvSwapValue, "swap（MB）", swapChoices(), "2048")
-                bindRow(R.id.rowIcount, R.id.tvIcountValue, "icount（时间基准）", icountChoices(), "shift=3")
+                bindRow(R.id.rowSwap, R.id.tvSwapValue, "Swap 大小（MB）", swapChoices(), "2048")
+                bindRow(R.id.rowIcount, R.id.tvIcountValue, "icount 时间基准", icountChoices(), "shift=3")
                 bindRow(R.id.rowAccel, R.id.tvAccelValue, "线程模型 / 加速", accelChoices(),
                     "tcg,thread=single,tb-size=512")
-                tvSettingsMsg.text = "已恢复默认运行参数；点「保存配置（不重启）」后生效。"
+                showMsg("已填入推荐参数，请点击保存生效。")
             }
             .show()
     }
 
-    private fun buildConfig(): JSONObject? {
-        val o = cfg ?: run {
-            tvSettingsMsg.text = "请先成功加载配置"
+    /** Returns an independent copy of the config JSON so background threads never race UI state. */
+    private fun buildConfigCopy(): JSONObject? {
+        val base = cfg ?: run {
+            showMsg("请先成功加载配置")
             return null
         }
         return try {
-            o.put("memory_mb", valueOf(tvMemValue).toInt())
-            o.put("smp", valueOf(tvSmpValue).toInt())
-            o.put("cpu", valueOf(tvCpuValue))
-            o.put("icount", valueOf(tvIcountValue))
-            o.put("accel", valueOf(tvAccelValue))
-            o.put("swap_mb", valueOf(tvSwapValue).toInt())
-            o.put("autostart", cbAutostart.isChecked)
-            o.put("keep_awake", cbKeepAwake.isChecked)
-            o.put("start_sshd", cbSshd.isChecked)
-            o.put("reset_a_try_on_start", cbResetTry.isChecked)
-            o
+            val copy = JSONObject(base.toString())
+            copy.put("memory_mb", valueOf(tvMemValue).toInt())
+            copy.put("smp", valueOf(tvSmpValue).toInt())
+            copy.put("cpu", valueOf(tvCpuValue))
+            copy.put("icount", valueOf(tvIcountValue))
+            copy.put("accel", valueOf(tvAccelValue))
+            copy.put("swap_mb", valueOf(tvSwapValue).toInt())
+            copy.put("autostart", cbAutostart.isChecked)
+            copy.put("keep_awake", cbKeepAwake.isChecked)
+            copy.put("start_sshd", cbSshd.isChecked)
+            copy.put("reset_a_try_on_start", cbResetTry.isChecked)
+            copy
         } catch (e: Exception) {
-            tvSettingsMsg.text = "输入有误：${e.message}"
+            showMsg("输入有误：${e.message}")
             null
         }
     }
 
     private fun save(restart: Boolean) {
-        val o = buildConfig() ?: return
+        val copy = buildConfigCopy() ?: return
         if (!restart) {
-            doSave(o, false)
+            doSave(copy, false)
             return
         }
         AlertDialog.Builder(requireContext())
             .setTitle("保存并重启 HAOS")
-            .setMessage("HA 会立即下线，约 10–20 分钟后恢复。确定继续？")
+            .setMessage("将停止当前 QEMU 并按最新配置重新启动，HA 约 10–20 分钟恢复。确定继续？")
             .setNegativeButton("取消", null)
-            .setPositiveButton("保存并重启 HAOS") { _, _ -> doSave(o, true) }
+            .setPositiveButton("保存并重启") { _, _ -> doSave(copy, true) }
             .show()
     }
 
-    private fun doSave(o: JSONObject, restart: Boolean) {
+    private fun doSave(copy: JSONObject, restart: Boolean) {
         val label = if (restart) "保存并重启 HAOS" else "保存配置"
+        val appCtx = requireContext().applicationContext
         val started = Actions.run(label, {
-            // 端口可能在独立页面被改过：保存前用磁盘上的最新 ports，避免被旧 cfg 覆盖
+            // Preserve latest ports edited on PortsActivity
             val latest = HaosCtl.configGet()
             if (latest.ok) {
-                try {
-                    JSONObject(latest.out).optJSONArray("ports")?.let { o.put("ports", it) }
-                } catch (e: Exception) {
-                    // 保留原值
+                runCatching {
+                    JSONObject(latest.out).optJSONArray("ports")?.let { copy.put("ports", it) }
                 }
             }
-            val r = HaosCtl.configSet(o.toString())
-            if (!r.ok || !restart) r else HaosCtl.restart()
-        }) { r ->
-            if (!isAdded) return@run
-            tvSettingsMsg.text = if (r.ok) {
-                if (restart) {
-                    "已保存到 app.config.json，并已请求重启 HAOS；HA 会在约 10–20 分钟后恢复。"
-                } else {
-                    "已保存到 app.config.json；重启 HAOS 后生效。"
-                }
+            val r = HaosCtl.configSet(copy.toString())
+            if (!r.ok) {
+                r
             } else {
-                "$label 失败 rc=${r.code}\n" + r.text()
+                HaosService.syncConfig(appCtx)
+                if (restart) HaosCtl.restart() else r
+            }
+        }) { r ->
+            if (!isAdded || view == null) return@run
+            if (r.ok) {
+                cfg = copy
+                showMsg(
+                    if (restart) {
+                        "已保存并按新配置重建 QEMU；HA 约 10–20 分钟恢复。"
+                    } else {
+                        "已保存到 app.config.json；keep_awake 已即时同步，QEMU 参数需重启后生效。"
+                    }
+                )
+            } else {
+                showMsg("$label 失败 rc=${r.code}\n" + r.text())
             }
             StatusStore.refresh()
         }
         if (!started) {
-            tvSettingsMsg.text = "有操作正在执行，请稍候"
+            showMsg("有操作正在执行，请稍候")
             return
         }
-        tvSettingsMsg.text = "$label 执行中…"
+        showMsg("$label 执行中…")
     }
-
-    // ---------------- 设置行（点击弹出选择框） ----------------
 
     private fun memChoices() = numbers(listOf(1024, 1536, 1792, 2048, 2560, 3072))
     private fun smpChoices() = numbers(listOf(1, 2, 3, 4))
@@ -257,13 +256,8 @@ class SettingsFragment : Fragment() {
         Choice("多线程", "tcg,thread=multi,tb-size=512")
     )
     private fun swapChoices() = numbers(listOf(0, 1024, 2048, 3072))
-
     private fun numbers(values: List<Int>): List<Choice> = values.map { Choice(it.toString(), it.toString()) }
 
-    /**
-     * 把一行绑定成「当前值 + 点击弹选择框」。
-     * 当前值不在候选表里时（例如手工改过 app.config.json），把它插到最前面，避免显示错位。
-     */
     private fun bindRow(
         rowId: Int, valueId: Int, title: String, base: List<Choice>, current: String
     ) {

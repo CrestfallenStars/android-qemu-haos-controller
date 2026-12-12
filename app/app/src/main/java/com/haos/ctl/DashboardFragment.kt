@@ -7,12 +7,13 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.progressindicator.LinearProgressIndicator
 
 class DashboardFragment : Fragment(), StatusStore.Listener {
 
@@ -29,12 +30,14 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
     private lateinit var tvInfoPorts: TextView
     private lateinit var tvInfoSwap: TextView
     private lateinit var tvPhoneSwap: TextView
+    private lateinit var pbMemUsage: LinearProgressIndicator
+    private lateinit var pbSwapUsage: LinearProgressIndicator
     private lateinit var llMemState: View
     private lateinit var tvMemState: TextView
     private lateinit var tvMemHint: TextView
     private lateinit var pbBusy: ProgressBar
-    private lateinit var btnToggle: Button
-    private lateinit var btnStatusRefresh: Button
+    private lateinit var btnToggle: MaterialButton
+    private lateinit var btnStatusRefresh: MaterialButton
     private lateinit var tvAction: TextView
     private lateinit var tvMem: TextView
     private lateinit var tvDisk: TextView
@@ -62,6 +65,8 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
         tvInfoPorts = view.findViewById(R.id.tvInfoPorts)
         tvInfoSwap = view.findViewById(R.id.tvInfoSwap)
         tvPhoneSwap = view.findViewById(R.id.tvPhoneSwap)
+        pbMemUsage = view.findViewById(R.id.pbMemUsage)
+        pbSwapUsage = view.findViewById(R.id.pbSwapUsage)
         llMemState = view.findViewById(R.id.llMemState)
         tvMemState = view.findViewById(R.id.tvMemState)
         tvMemHint = view.findViewById(R.id.tvMemHint)
@@ -69,25 +74,33 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
         btnToggle = view.findViewById(R.id.btnToggle)
         btnStatusRefresh = view.findViewById(R.id.btnStatusRefresh)
         tvAction = view.findViewById(R.id.tvAction)
-        btnStatusRefresh.setOnClickListener {
-            btnStatusRefresh.text = "刷新中…"
-            StatusStore.refresh()
-        }
         tvMem = view.findViewById(R.id.tvMem)
         tvDisk = view.findViewById(R.id.tvDisk)
         tvImage = view.findViewById(R.id.tvImage)
         tvBoot = view.findViewById(R.id.tvBoot)
         tvNet = view.findViewById(R.id.tvNet)
 
+        btnStatusRefresh.setOnClickListener {
+            btnStatusRefresh.text = "刷新中…"
+            StatusStore.refresh()
+        }
         btnToggle.setOnClickListener { toggle() }
-        view.findViewById<Button>(R.id.btnOpenUi).setOnClickListener { openUi() }
-        view.findViewById<Button>(R.id.btnRestart).setOnClickListener {
-            confirm("重启 HAOS", "通过 QEMU monitor 强制复位，HA 约需 10–20 分钟恢复。", "重启") {
+        view.findViewById<View>(R.id.btnOpenUi).setOnClickListener { openUi() }
+        view.findViewById<View>(R.id.btnRestart).setOnClickListener {
+            confirm(
+                "重启 HAOS（重建 QEMU）",
+                "将停止当前 QEMU 并按最新 app.config.json 重新启动，HA 约需 10–20 分钟恢复。",
+                "重启"
+            ) {
                 runAction("重启") { HaosCtl.restart() }
             }
         }
-        view.findViewById<Button>(R.id.btnReset).setOnClickListener {
-            confirm("强制复位", "等价于 monitor system_reset，会中断当前 HA 会话。", "复位") {
+        view.findViewById<View>(R.id.btnReset).setOnClickListener {
+            confirm(
+                "强制复位",
+                "等价于 monitor system_reset（不重建 QEMU 进程，不加载新启动参数），会立即中断当前 HA 会话。",
+                "复位"
+            ) {
                 runAction("强制复位") { HaosCtl.reset() }
             }
         }
@@ -106,11 +119,11 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
 
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
-        if (!hidden) render(StatusStore.latest())
+        if (!hidden && view != null) render(StatusStore.latest())
     }
 
     override fun onStatus(s: StatusStore.Snapshot) {
-        if (isAdded) render(s)
+        if (isAdded && view != null) render(s)
     }
 
     private fun render(s: StatusStore.Snapshot) {
@@ -133,7 +146,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
 
         if (!actionBusy) pbBusy.visibility = View.GONE
 
-        tvHaBadge.text = "HA ${st.uiHttp}"
+        tvHaBadge.text = if (st.uiHttp > 0) "HTTP ${st.uiHttp}" else "HA 离线"
         haPill(tvHaBadge, st.uiHttp)
 
         tvInfoGuestUp.text = phase.uptime.ifBlank { "—" }
@@ -152,10 +165,11 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
             else -> "异常 (${st.uiHttp})"
         }
         tvInfoSshd.text = if (st.sshdRunning) "运行" else "停止"
-
         tvInfoMdns.text = if (st.mdnsRunning) "运行 · ${st.mdnsServices} 条" else "已停止"
+
         val listening = st.ports.count { it.listening }
         tvInfoPorts.text = if (st.ports.isEmpty()) "—" else "$listening/${st.ports.size} 可达"
+
         val swapUsed = (st.swapTotalMb - st.swapFreeMb).coerceAtLeast(0)
         tvInfoSwap.text = when {
             !st.qemuRunning -> "—"
@@ -167,26 +181,32 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
         } else {
             "${Labels.gb(swapUsed)} / ${Labels.gb(st.swapTotalMb)} GB"
         }
-        renderMemState(st, swapUsed)
+
+        val memUsedPct = if (st.memTotalMb > 0) {
+            ((st.memTotalMb - st.memAvailMb).coerceAtLeast(0) * 100 / st.memTotalMb).coerceIn(0, 100)
+        } else 0
+        pbMemUsage.setProgressCompat(memUsedPct, true)
+        pbMemUsage.setIndicatorColor(higherIsWorse(memUsedPct, 75, 88))
+
+        val swapPct = if (st.swapTotalMb > 0) (swapUsed * 100 / st.swapTotalMb).coerceIn(0, 100) else 0
+        pbSwapUsage.setProgressCompat(swapPct, true)
+        pbSwapUsage.setIndicatorColor(higherIsWorse(swapPct, 35, 65))
+
+        renderMemState(st, swapUsed, swapPct)
 
         btnToggle.text = if (st.qemuRunning) "停止" else "启动"
         btnToggle.backgroundTintList = ColorStateList.valueOf(
-            color(if (st.qemuRunning) R.color.warn else R.color.primary)
+            color(if (st.qemuRunning) R.color.button_danger else R.color.button_primary)
         )
 
-        tvMem.text = "可用 ${st.memAvailMb} MB / 总 ${st.memTotalMb} MB"
+        tvMem.text = "可用 ${st.memAvailMb} / ${st.memTotalMb} MB"
         tvDisk.text = "${st.diskFreeMb} MB"
         tvImage.text = "${st.imageMb} MB"
         tvBoot.text = "${st.rounds} 轮 · 重启 ${st.reboots} 次 · A_TRY ${if (st.aTry < 0) "n/a" else st.aTry}"
-        tvNet.text = st.lanIp
+        tvNet.text = st.lanIp.ifBlank { "未检测到" }
         renderHealthColors(st, listening)
     }
 
-    /**
-     * 只给「能反映健康状态」的数值上色：性能类按 宽松/偏紧/紧张 三档，
-     * 状态类按 正常/异常 两档；其余（PID、运行时长、镜像占用、IP 等）保持中性，
-     * 避免整页彩色化而失去提示意义。
-     */
     private fun renderHealthColors(st: Status, listening: Int) {
         val neutral = color(R.color.text_primary)
         val muted = color(R.color.text_secondary)
@@ -194,12 +214,15 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
         tvInfoPid.setTextColor(neutral)
         tvInfoRss.setTextColor(neutral)
         tvInfoGuestUp.setTextColor(neutral)
-        tvInfoSshd.setTextColor(neutral)
-        tvInfoMdns.setTextColor(neutral)
+        tvInfoSshd.setTextColor(if (st.sshdRunning) color(R.color.ok) else muted)
+        tvInfoMdns.setTextColor(if (st.mdnsRunning) color(R.color.ok) else muted)
         tvPhoneSwap.setTextColor(neutral)
         tvImage.setTextColor(neutral)
         tvBoot.setTextColor(neutral)
         tvNet.setTextColor(neutral)
+
+        val diskMin = st.diskMinFreeMb.coerceAtLeast(512)
+        tvDisk.setTextColor(lowerIsWorse(st.diskFreeMb, diskMin * 2, diskMin))
 
         if (!st.qemuRunning) {
             tvInfoCpu.setTextColor(muted)
@@ -212,8 +235,6 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
 
         tvInfoCpu.setTextColor(higherIsWorse(st.cpuPct, 60, 85))
         tvInfoSwap.setTextColor(higherIsWorse(st.qemuSwapMb, 256, 768))
-
-        // 端口可达数：全通=绿，全断=红，部分=琥珀
         tvInfoPorts.setTextColor(
             when {
                 st.ports.isEmpty() -> neutral
@@ -222,31 +243,26 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
                 else -> color(R.color.caution)
             }
         )
-
         tvInfoHa.setTextColor(
             if (st.uiHttp in 200..399) color(R.color.ok) else color(R.color.warn)
         )
-
         val availPct = if (st.memTotalMb > 0) st.memAvailMb * 100 / st.memTotalMb else 100
         tvMem.setTextColor(lowerIsWorse(availPct, 25, 12))
-        tvDisk.setTextColor(lowerIsWorse(st.diskFreeMb, 3000, 1500))
     }
 
-    /** value ≥ cautionAt 转琥珀，≥ warnAt 转红。 */
     private fun higherIsWorse(value: Int, cautionAt: Int, warnAt: Int): Int = when {
         value >= warnAt -> color(R.color.warn)
         value >= cautionAt -> color(R.color.caution)
         else -> color(R.color.ok)
     }
 
-    /** value ≤ cautionAt 转琥珀，≤ warnAt 转红。 */
     private fun lowerIsWorse(value: Int, cautionAt: Int, warnAt: Int): Int = when {
         value <= warnAt -> color(R.color.warn)
         value <= cautionAt -> color(R.color.caution)
         else -> color(R.color.ok)
     }
 
-    private fun renderMemState(st: Status, swapUsed: Int) {
+    private fun renderMemState(st: Status, swapUsed: Int, swapPct: Int) {
         val show = UiPrefs.showMemoryIndicator(requireContext())
         if (!show || !st.qemuRunning) {
             llMemState.visibility = View.GONE
@@ -255,7 +271,6 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
         llMemState.visibility = View.VISIBLE
 
         val availPct = if (st.memTotalMb > 0) st.memAvailMb * 100 / st.memTotalMb else 0
-        val swapPct = if (st.swapTotalMb > 0) swapUsed * 100 / st.swapTotalMb else 0
         val tight = availPct < 12 || swapPct >= 60 || st.qemuSwapMb >= 768
         val normal = availPct < 25 || swapPct >= 30 || st.qemuSwapMb >= 256
 
@@ -264,22 +279,21 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
                 tvMemState.text = "内存紧张"
                 tvMemState.setBackgroundResource(R.drawable.bg_pill_bad)
                 tvMemState.setTextColor(color(R.color.warn))
-                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；手机可用 ${st.memAvailMb} MB，" +
-                    "swap 已用 $swapPct%。性能可能下降。"
+                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；手机可用 ${st.memAvailMb} MB，swap 已用 $swapPct%。"
                 tvMemHint.setTextColor(color(R.color.warn))
             }
             normal -> {
                 tvMemState.text = "状况一般"
                 tvMemState.setBackgroundResource(R.drawable.bg_pill_caution)
                 tvMemState.setTextColor(color(R.color.caution))
-                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；内存尚可，但 swap 已开始使用。"
+                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；内存尚可，swap 已用 ${Labels.gb(swapUsed)} GB。"
                 tvMemHint.setTextColor(color(R.color.caution))
             }
             else -> {
                 tvMemState.text = "内存宽松"
                 tvMemState.setBackgroundResource(R.drawable.bg_pill_ok)
                 tvMemState.setTextColor(color(R.color.ok))
-                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；手机可用 ${st.memAvailMb} MB，内存宽松。"
+                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；手机可用 ${st.memAvailMb} MB，运行充裕。"
                 tvMemHint.setTextColor(color(R.color.text_secondary))
             }
         }
@@ -289,22 +303,21 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
         val muted = color(R.color.text_secondary)
         for (v in listOf(
             tvInfoGuestUp, tvInfoPid, tvInfoCpu, tvInfoRss, tvInfoHa, tvInfoSshd,
-            tvInfoMdns, tvInfoPorts, tvInfoSwap, tvPhoneSwap
+            tvInfoMdns, tvInfoPorts, tvInfoSwap, tvPhoneSwap,
+            tvMem, tvDisk, tvImage, tvBoot, tvNet
         )) {
             v.text = "—"
             v.setTextColor(muted)
         }
+        pbMemUsage.setProgressCompat(0, false)
+        pbSwapUsage.setProgressCompat(0, false)
         llMemState.visibility = View.GONE
-        for (v in listOf(tvMem, tvDisk, tvImage, tvBoot, tvNet)) {
-            v.text = "—"
-            v.setTextColor(muted)
-        }
     }
 
     private fun toggle() {
         val st = StatusStore.latest().status
         if (st?.qemuRunning == true) {
-            confirm("停止 HAOS", "HA 会下线。QEMU 进程会被关闭。", "停止") {
+            confirm("停止 HAOS", "将执行优雅关机（最长等待 60 秒后强制关闭）。确定继续？", "停止") {
                 runAction("停止") { HaosCtl.stop(false) }
             }
         } else {
@@ -314,13 +327,18 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
 
     private fun openUi() {
         val st = StatusStore.latest().status
-        val ip = st?.lanIp?.takeIf { it.isNotBlank() } ?: "192.168.1.100"
-        val port = st?.uiPort ?: 8123
+        val ip = st?.lanIp?.takeIf { it.isNotBlank() } ?: "127.0.0.1"
+        val port = st?.uiPort?.takeIf { it in 1..65535 } ?: 8123
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$ip:$port/")))
         } catch (e: Exception) {
-            tvAction.text = "无法打开浏览器：${e.message}"
+            showActionText("无法打开浏览器：${e.message}")
         }
+    }
+
+    private fun showActionText(msg: String) {
+        tvAction.text = msg
+        tvAction.visibility = if (msg.isBlank()) View.GONE else View.VISIBLE
     }
 
     private fun runAction(
@@ -330,21 +348,18 @@ class DashboardFragment : Fragment(), StatusStore.Listener {
     ) {
         val started = Actions.run(label, block) { r ->
             actionBusy = false
+            if (!isAdded || view == null) return@run
             pbBusy.visibility = View.GONE
-            tvAction.text = formatter?.invoke(r) ?: formatResult(label, r)
+            showActionText(formatter?.invoke(r) ?: formatResult(label, r))
             StatusStore.refresh()
         }
         if (!started) {
-            tvAction.text = "有操作正在执行，请稍候"
+            showActionText("有操作正在执行，请稍候")
             return
         }
         actionBusy = true
         pbBusy.visibility = View.VISIBLE
-        tvAction.text = if (label == "自动探测") {
-            "自动探测中（约 30–60 秒）…"
-        } else {
-            "$label 执行中…"
-        }
+        showActionText("$label 执行中…")
     }
 
     private fun formatResult(label: String, r: RootShell.Result): String {

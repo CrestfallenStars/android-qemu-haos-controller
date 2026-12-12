@@ -8,7 +8,6 @@ object UiPrefs {
 
     private const val PREFS = "ui"
     private const val KEY_THEME = "theme_mode"
-    private const val KEY_FOLLOW_FONT = "follow_system_font"
     private const val KEY_FONT_GEN = "font_generation"
     private const val KEY_MEMORY_INDICATOR = "show_memory_indicator"
     private const val KEY_FOLLOW_FONT_SCALE = "follow_system_font_scale"
@@ -37,19 +36,7 @@ object UiPrefs {
         else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
     }
 
-    /** Default is the bundled font; enable this to follow the system typeface. */
-    fun followSystemFont(c: Context): Boolean = prefs(c).getBoolean(KEY_FOLLOW_FONT, false)
-
-    fun setFollowSystemFont(c: Context, follow: Boolean) {
-        prefs(c).edit()
-            .putBoolean(KEY_FOLLOW_FONT, follow)
-            .putInt(KEY_FONT_GEN, fontGeneration(c) + 1)
-            .apply()
-    }
-
     fun fontGeneration(c: Context): Int = prefs(c).getInt(KEY_FONT_GEN, 0)
-
-    fun useCustomFont(c: Context): Boolean = !followSystemFont(c)
 
     fun followSystemFontScale(c: Context): Boolean =
         prefs(c).getBoolean(KEY_FOLLOW_FONT_SCALE, true)

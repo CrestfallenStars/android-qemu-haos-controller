@@ -5,6 +5,7 @@
     android:orientation="vertical"
     android:background="@color/bg">
 
+    <!-- Compact, breathable top bar (~60dp total, saves ~30dp vs old 90dp header) -->
     <LinearLayout
         android:id="@+id/headerBar"
         android:layout_width="match_parent"
@@ -13,8 +14,8 @@
         android:gravity="center_vertical"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="12dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
         android:background="@color/surface">
 
         <LinearLayout
@@ -23,19 +24,34 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextView
-                style="@style/AppTitle"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/app_name" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <View
+                    android:id="@+id/vHeaderDot"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_status_dot" />
+
+                <TextView
+                    style="@style/AppTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/app_name" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tvHeaderSub"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
+                android:layout_marginStart="16dp"
                 android:text="正在读取状态…"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textColor="@color/text_secondary"
                 android:maxLines="1"
                 android:ellipsize="end" />
@@ -43,9 +59,10 @@
 
         <TextView
             android:id="@+id/tvHeaderBadge"
+            style="@style/PillText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="68dp"
+            android:minWidth="64dp"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:paddingTop="5dp"
@@ -53,8 +70,6 @@
             android:gravity="center"
             android:background="@drawable/bg_pill_idle"
             android:text="同步中"
-            android:textSize="12sp"
-            android:fontFamily="@font/app_font_600"
             android:textColor="@color/text_secondary" />
     </LinearLayout>
 
@@ -70,13 +85,14 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
+    <!-- Modern 64dp bottom navigation with Material 3 pill indicator & clean 6dp spacing -->
     <LinearLayout
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
-        android:layout_height="58dp"
+        android:layout_height="64dp"
         android:orientation="horizontal"
         android:background="@drawable/bg_bottom_nav"
-        android:elevation="8dp">
+        android:elevation="6dp">
 
         <LinearLayout
             android:id="@+id/navDashboard"
@@ -85,27 +101,34 @@
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center"
-            android:paddingTop="4dp"
             android:clickable="true"
             android:focusable="true"
-            android:background="?android:attr/selectableItemBackground">
+            android:background="?attr/selectableItemBackground">
 
-            <ImageView
-                android:id="@+id/navIconDashboard"
-                android:layout_width="26dp"
-                android:layout_height="26dp"
-                android:src="@drawable/ic_nav_overview"
-                android:tint="@color/nav_normal"
-                android:contentDescription="@string/tab_dashboard" />
+            <FrameLayout
+                android:id="@+id/navPillDashboard"
+                android:layout_width="56dp"
+                android:layout_height="30dp"
+                android:gravity="center">
+
+                <ImageView
+                    android:id="@+id/navIconDashboard"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_nav_overview"
+                    android:contentDescription="@string/tab_dashboard" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/navTextDashboard"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
                 android:includeFontPadding="false"
-                android:layout_marginTop="-2dp"
                 android:text="@string/tab_dashboard"
-                android:textSize="10.5sp" />
+                android:textSize="11sp"
+                android:fontFamily="sans-serif-medium" />
         </LinearLayout>
 
         <LinearLayout
@@ -115,27 +138,34 @@
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center"
-            android:paddingTop="4dp"
             android:clickable="true"
             android:focusable="true"
-            android:background="?android:attr/selectableItemBackground">
+            android:background="?attr/selectableItemBackground">
 
-            <ImageView
-                android:id="@+id/navIconServices"
-                android:layout_width="26dp"
-                android:layout_height="26dp"
-                android:src="@drawable/ic_nav_services"
-                android:tint="@color/nav_normal"
-                android:contentDescription="@string/tab_services" />
+            <FrameLayout
+                android:id="@+id/navPillServices"
+                android:layout_width="56dp"
+                android:layout_height="30dp"
+                android:gravity="center">
+
+                <ImageView
+                    android:id="@+id/navIconServices"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_nav_services"
+                    android:contentDescription="@string/tab_services" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/navTextServices"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
                 android:includeFontPadding="false"
-                android:layout_marginTop="-2dp"
                 android:text="@string/tab_services"
-                android:textSize="10.5sp" />
+                android:textSize="11sp"
+                android:fontFamily="sans-serif-medium" />
         </LinearLayout>
 
         <LinearLayout
@@ -145,27 +175,34 @@
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center"
-            android:paddingTop="4dp"
             android:clickable="true"
             android:focusable="true"
-            android:background="?android:attr/selectableItemBackground">
+            android:background="?attr/selectableItemBackground">
 
-            <ImageView
-                android:id="@+id/navIconLogs"
-                android:layout_width="26dp"
-                android:layout_height="26dp"
-                android:src="@drawable/ic_nav_logs"
-                android:tint="@color/nav_normal"
-                android:contentDescription="@string/tab_logs" />
+            <FrameLayout
+                android:id="@+id/navPillLogs"
+                android:layout_width="56dp"
+                android:layout_height="30dp"
+                android:gravity="center">
+
+                <ImageView
+                    android:id="@+id/navIconLogs"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_nav_logs"
+                    android:contentDescription="@string/tab_logs" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/navTextLogs"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
                 android:includeFontPadding="false"
-                android:layout_marginTop="-2dp"
                 android:text="@string/tab_logs"
-                android:textSize="10.5sp" />
+                android:textSize="11sp"
+                android:fontFamily="sans-serif-medium" />
         </LinearLayout>
 
         <LinearLayout
@@ -175,27 +212,34 @@
             android:layout_weight="1"
             android:orientation="vertical"
             android:gravity="center"
-            android:paddingTop="4dp"
             android:clickable="true"
             android:focusable="true"
-            android:background="?android:attr/selectableItemBackground">
+            android:background="?attr/selectableItemBackground">
 
-            <ImageView
-                android:id="@+id/navIconSettings"
-                android:layout_width="26dp"
-                android:layout_height="26dp"
-                android:src="@drawable/ic_nav_settings"
-                android:tint="@color/nav_normal"
-                android:contentDescription="@string/tab_settings" />
+            <FrameLayout
+                android:id="@+id/navPillSettings"
+                android:layout_width="56dp"
+                android:layout_height="30dp"
+                android:gravity="center">
+
+                <ImageView
+                    android:id="@+id/navIconSettings"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_nav_settings"
+                    android:contentDescription="@string/tab_settings" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/navTextSettings"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
                 android:includeFontPadding="false"
-                android:layout_marginTop="-2dp"
                 android:text="@string/tab_settings"
-                android:textSize="10.5sp" />
+                android:textSize="11sp"
+                android:fontFamily="sans-serif-medium" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

@@ -5,19 +5,16 @@ import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 
 /**
- * 给日志正文上一层克制的「终端主题」着色，只区分四类结构：
- * 时间戳、日志级别、已知进程名、HTTP 状态码。
- * 其余内容保持面板默认色，避免整屏彩虹。
- *
- * 只给尾部 [MAX_CHARS] 个字符上色：日志最多保留 12 万字符，
- * 很早的历史很少回看，头部保持纯文本可以让每次刷新都很快。
+ * Terminal-inspired syntax highlighting for serial/mDNS logs.
+ * Only scans the trailing [MAX_CHARS] window (starting at [floor]) and is
+ * designed to run off the UI thread via [Actions.compute].
  */
 object LogHighlight {
 
     private const val MAX_CHARS = 80_000
     private const val MAX_SPANS = 6_000
 
-    private val TS_BRACKET = Regex("""\[\d+(?:\.\d+)?\]""")
+    private val TS_BRACKET = Regex("""\[\s*\d+(?:\.\d+)?\]""")
     private val TS_CLOCK = Regex("""\d{2}:\d{2}:\d{2}[,.]\d{3}""")
     private val LEVEL = Regex(
         """\b(ERROR|FATAL|CRITICAL|WARN|WARNING|INFO|DEBUG|TRACE|""" +
@@ -56,10 +53,10 @@ object LogHighlight {
             spans++
         }
 
-        TS_BRACKET.findAll(text).forEach { paint(it.range.first, it.range.last, p.timestamp) }
-        TS_CLOCK.findAll(text).forEach { paint(it.range.first, it.range.last, p.timestamp) }
+        TS_BRACKET.findAll(text, floor).forEach { paint(it.range.first, it.range.last, p.timestamp) }
+        TS_CLOCK.findAll(text, floor).forEach { paint(it.range.first, it.range.last, p.timestamp) }
 
-        LEVEL.findAll(text).forEach { m ->
+        LEVEL.findAll(text, floor).forEach { m ->
             val color = when (m.value.uppercase()) {
                 "ERROR", "FATAL", "CRITICAL" -> p.error
                 "WARN", "WARNING" -> p.warn
@@ -69,9 +66,9 @@ object LogHighlight {
             paint(m.range.first, m.range.last, color)
         }
 
-        PROC.findAll(text).forEach { paint(it.range.first, it.range.last, p.process) }
+        PROC.findAll(text, floor).forEach { paint(it.range.first, it.range.last, p.process) }
 
-        HTTP_STATUS.findAll(text).forEach { m ->
+        HTTP_STATUS.findAll(text, floor).forEach { m ->
             val g = m.groups[1] ?: return@forEach
             paint(g.range.first, g.range.last, p.http)
         }

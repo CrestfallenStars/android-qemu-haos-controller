@@ -16,15 +16,6 @@
             android:layout_height="wrap_content"
             android:text="HAOS 运行配置" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:paddingStart="4dp"
-            android:text="以下设置影响 QEMU 与 HAOS，修改后需要保存；界面与工具设置在下方单独分区，立即生效。"
-            android:textSize="11sp"
-            android:textColor="@color/text_secondary" />
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -43,85 +34,44 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="运行参数（重启 HAOS 后生效）" />
+                    android:text="虚拟机参数" />
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnResetDefaults"
                     style="@style/LinkButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textSize="12sp"
+                    android:textSize="12.5sp"
                     android:text="恢复默认" />
             </LinearLayout>
 
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:background="@color/divider" />
 
-            <LinearLayout
-                android:id="@+id/rowMem"
-                style="@style/SettingRow"
-                android:layout_marginTop="2dp">
-
-                <TextView
-                    style="@style/SettingRowLabel"
-                    android:text="内存（MB）" />
-
-                <TextView
-                    android:id="@+id/tvMemValue"
-                    style="@style/SettingRowValue"
-                    android:text="—" />
-
+            <LinearLayout android:id="@+id/rowMem" style="@style/SettingRow">
+                <TextView style="@style/SettingRowLabel" android:text="内存（MB）" />
+                <TextView android:id="@+id/tvMemValue" style="@style/SettingRowValue" android:text="—" />
                 <ImageView style="@style/SettingRowChevron" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/rowSmp"
-                style="@style/SettingRow">
-
-                <TextView
-                    style="@style/SettingRowLabel"
-                    android:text="vCPU 数量（smp）" />
-
-                <TextView
-                    android:id="@+id/tvSmpValue"
-                    style="@style/SettingRowValue"
-                    android:text="—" />
-
+            <LinearLayout android:id="@+id/rowSmp" style="@style/SettingRow">
+                <TextView style="@style/SettingRowLabel" android:text="vCPU 数量（smp）" />
+                <TextView android:id="@+id/tvSmpValue" style="@style/SettingRowValue" android:text="—" />
                 <ImageView style="@style/SettingRowChevron" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/rowCpu"
-                style="@style/SettingRow">
-
-                <TextView
-                    style="@style/SettingRowLabel"
-                    android:text="CPU 型号" />
-
-                <TextView
-                    android:id="@+id/tvCpuValue"
-                    style="@style/SettingRowValue"
-                    android:text="—" />
-
+            <LinearLayout android:id="@+id/rowCpu" style="@style/SettingRow">
+                <TextView style="@style/SettingRowLabel" android:text="CPU 型号" />
+                <TextView android:id="@+id/tvCpuValue" style="@style/SettingRowValue" android:text="—" />
                 <ImageView style="@style/SettingRowChevron" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/rowSwap"
-                style="@style/SettingRow">
-
-                <TextView
-                    style="@style/SettingRowLabel"
-                    android:text="swap（MB）" />
-
-                <TextView
-                    android:id="@+id/tvSwapValue"
-                    style="@style/SettingRowValue"
-                    android:text="—" />
-
+            <LinearLayout android:id="@+id/rowSwap" style="@style/SettingRow">
+                <TextView style="@style/SettingRowLabel" android:text="Swap 大小（MB）" />
+                <TextView android:id="@+id/tvSwapValue" style="@style/SettingRowValue" android:text="—" />
                 <ImageView style="@style/SettingRowChevron" />
             </LinearLayout>
 
@@ -130,52 +80,28 @@
                 android:layout_height="1dp"
                 android:background="@color/divider" />
 
-            <LinearLayout
-                android:id="@+id/rowIcount"
-                style="@style/SettingRow">
-
-                <TextView
-                    style="@style/SettingRowLabel"
-                    android:text="icount（时间基准）" />
-
-                <TextView
-                    android:id="@+id/tvIcountValue"
-                    style="@style/SettingRowValue"
-                    android:text="—" />
-
+            <LinearLayout android:id="@+id/rowIcount" style="@style/SettingRow">
+                <TextView style="@style/SettingRowLabel" android:text="icount 时间基准" />
+                <TextView android:id="@+id/tvIcountValue" style="@style/SettingRowValue" android:text="—" />
                 <ImageView style="@style/SettingRowChevron" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/rowAccel"
-                style="@style/SettingRow">
-
-                <TextView
-                    style="@style/SettingRowLabel"
-                    android:text="线程模型 / 加速" />
-
-                <TextView
-                    android:id="@+id/tvAccelValue"
-                    style="@style/SettingRowValue"
-                    android:text="—" />
-
+            <LinearLayout android:id="@+id/rowAccel" style="@style/SettingRow">
+                <TextView style="@style/SettingRowLabel" android:text="线程模型 / 加速" />
+                <TextView android:id="@+id/tvAccelValue" style="@style/SettingRowValue" android:text="—" />
                 <ImageView style="@style/SettingRowChevron" />
             </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="@color/divider" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="推荐 icount shift=3 + 单线程；关闭或改错可能导致定时器异常、CPU 占用异常。点任意一行可修改当前值，修改后需保存。"
-                android:textSize="12sp"
+                android:layout_marginTop="8dp"
+                android:text="推荐 icount shift=3 + 单线程模型；修改后需点下方「保存并重启 HAOS」重建 QEMU 进程生效。"
+                android:textSize="11.5sp"
                 android:textColor="@color/text_secondary" />
         </LinearLayout>
 
+        <!-- Startup & Keep-alive Toggles -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -190,64 +116,75 @@
                 android:layout_height="wrap_content"
                 android:text="启动与保活" />
 
-            <CheckBox android:id="@+id/cbAutostart" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:text="开机自动启动 HAOS" />
-            <CheckBox android:id="@+id/cbKeepAwake" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:text="保持唤醒（阻止 CPU 休眠）" />
-            <CheckBox android:id="@+id/cbSshd" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:text="启动时拉起 sshd（SSH 维护）" />
-            <CheckBox android:id="@+id/cbResetTry" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:text="启动前重置 A_TRY（失败计数）" />
-
-            <TextView
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/cbAutostart"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="• 开机自动启动：需要安装 Termux:Boot，并在系统设置中允许它自启动；否则手机重启后不会自动拉起 HAOS。\n• 保持唤醒：前台服务持有 CPU 唤醒锁，减少锁屏/息屏后后台被休眠；会增加耗电。\n• 启动时拉起 sshd：同时启动 Termux 的 SSH 服务（默认 8022），便于远程维护。\n• 启动前重置 A_TRY：每次启动前把连续启动尝试计数归零；关闭则保留计数，达到 3 次会进入救援模式。"
-                android:textSize="11sp"
-                android:textColor="@color/text_secondary" />
+                android:layout_marginTop="8dp"
+                android:text="开机自动启动 HAOS"
+                android:textSize="14sp" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/cbKeepAwake"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="保持 CPU 唤醒锁（减少息屏休眠）"
+                android:textSize="14sp" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/cbSshd"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="启动时拉起 sshd（8022 密钥登录）"
+                android:textSize="14sp" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/cbResetTry"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="启动前自动重置 A_TRY 计数"
+                android:textSize="14sp" />
         </LinearLayout>
 
+        <!-- Port Forwarding Card -->
         <LinearLayout
+            android:id="@+id/btnOpenPorts"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:orientation="vertical"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
             android:padding="16dp"
+            android:clickable="true"
+            android:focusable="true"
             android:background="@drawable/bg_card">
 
-            <TextView
-                style="@style/CardTitle"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="端口转发（hostfwd）" />
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="在独立页面中查看和编辑；默认只读，点「编辑」后才显示启停和删除。在端口页保存后写入 app.config.json，重启 HAOS 后生效。"
-                android:textSize="12sp"
-                android:textColor="@color/text_secondary" />
+                <TextView
+                    style="@style/CardTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="端口转发（hostfwd）" />
 
-            <TextView
-                android:id="@+id/tvPortsSummary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:textSize="13sp"
-                android:textColor="@color/text_primary"
-                android:text="读取中…" />
+                <TextView
+                    android:id="@+id/tvPortsSummary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textSize="12.5sp"
+                    android:textColor="@color/text_secondary"
+                    android:text="读取中…" />
+            </LinearLayout>
 
-            <Button
-                android:id="@+id/btnOpenPorts"
-                style="@style/SoftButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="管理端口转发" />
+            <ImageView style="@style/SettingRowChevron" />
         </LinearLayout>
 
+        <!-- Save Config Actions Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -262,131 +199,133 @@
                 android:layout_height="wrap_content"
                 android:text="保存运行配置" />
 
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="这些按钮只作用于上方 HAOS 运行配置（内存 / CPU / 启动项 / 端口），不会改动界面设置。界面设置会立即生效，不需要保存。"
-                android:textSize="12sp"
-                android:textColor="@color/text_secondary" />
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/btnSave"
-                style="@style/PrimaryButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="保存配置（不重启）" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSave"
+                    style="@style/PrimaryButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="仅保存" />
 
-            <Button
-                android:id="@+id/btnReload"
-                style="@style/SoftButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="放弃修改并重新读取" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnReload"
+                    style="@style/SoftButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="10dp"
+                    android:text="重新读取" />
+            </LinearLayout>
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveRestart"
                 style="@style/DangerButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="保存并重启 HAOS" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="「保存配置（不重启）」只写入 app.config.json，重启 HAOS 后生效；「放弃修改并重新读取」会丢弃未保存的改动并重新从手机读取配置；「保存并重启 HAOS」会立即中断 HA，约 10–20 分钟恢复。"
-                android:textSize="11sp"
-                android:textColor="@color/text_secondary" />
+                android:layout_marginTop="10dp"
+                android:text="保存并重启 HAOS（重建 QEMU）" />
 
             <TextView
                 android:id="@+id/tvSettingsMsg"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
+                android:padding="10dp"
+                android:background="@drawable/bg_code_box"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary"
-                android:textIsSelectable="true" />
+                android:textIsSelectable="true"
+                android:visibility="gone" />
         </LinearLayout>
 
+        <!-- App & Tools Section -->
         <TextView
             style="@style/SectionHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="18dp"
             android:text="应用与工具" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:paddingStart="4dp"
-            android:text="只影响 App 本身或提供诊断工具，不需要保存到 HAOS 配置。"
-            android:textSize="11sp"
-            android:textColor="@color/text_secondary" />
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
             android:background="@drawable/bg_card">
 
-            <TextView
-                style="@style/CardTitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="界面设置" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="主题（跟随系统 / 浅色 / 深色）、内置字体与跟随系统字体、首页内存状态指示。这些是界面偏好，立即生效，不写入 app.config.json。"
-                android:textSize="12sp"
-                android:textColor="@color/text_secondary" />
-
-            <Button
+            <LinearLayout
                 android:id="@+id/btnOpenAppearance"
-                style="@style/SoftButton"
+                style="@style/SettingRow"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="外观与显示" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="深浅色主题、字体缩放、首页内存指示"
+                        android:textSize="12sp"
+                        android:textColor="@color/text_secondary" />
+                </LinearLayout>
+
+                <ImageView style="@style/SettingRowChevron" />
+            </LinearLayout>
+
+            <View
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="管理界面设置" />
-        </LinearLayout>
+                android:layout_height="1dp"
+                android:background="@color/divider" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:background="@drawable/bg_card">
-
-            <TextView
-                style="@style/CardTitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="高级设置（不常用）" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="环境自检、电池优化白名单、QEMU monitor 命令、虚拟磁盘、mDNS 服务表、网络与解析诊断等，进入独立页面并附有说明。"
-                android:textSize="12sp"
-                android:textColor="@color/text_secondary" />
-
-            <Button
+            <LinearLayout
                 android:id="@+id/btnOpenAdvanced"
-                style="@style/SoftButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="进入高级设置" />
+                style="@style/SettingRow"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="高级与诊断工具" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="环境自检、网络诊断、磁盘回收、HMP、mDNS 表"
+                        android:textSize="12sp"
+                        android:textColor="@color/text_secondary" />
+                </LinearLayout>
+
+                <ImageView style="@style/SettingRowChevron" />
+            </LinearLayout>
         </LinearLayout>
 
         <View

@@ -11,6 +11,7 @@
         android:orientation="vertical"
         android:padding="16dp">
 
+        <!-- Auto-detect mDNS Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -18,51 +19,48 @@
             android:padding="16dp"
             android:background="@drawable/bg_card">
 
-            <TextView
-                style="@style/CardTitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="自动探测 mDNS 服务" />
-
-            <TextView
-                android:id="@+id/tvMdnsHealth"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="当前状态：读取中…"
-                android:textSize="12sp"
-                android:textColor="@color/text_secondary" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="进入 HAOS 内部枚举 mDNS 广播，找出本机服务（HomeKit 桥、Home Assistant 等），自动补齐缺失的端口转发，更新自动管理块并重载广播。约 1–2 分钟，不重启 QEMU/HA。"
-                android:textSize="12sp"
-                android:textColor="@color/text_secondary" />
+                <TextView
+                    style="@style/CardTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="mDNS 服务发现" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="什么时候用：\n• 新装或更新 HA 集成、Add-on、HomeKit 桥之后；\n• 改了服务端口，或局域网访问不到新服务时；\n• 不确定该补哪些端口时。\n不需要每次启动都点；手动条目不会被覆盖。"
-                android:textSize="12sp"
-                android:textColor="@color/text_secondary" />
+                <TextView
+                    android:id="@+id/tvMdnsHealth"
+                    style="@style/PillText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:background="@drawable/bg_pill_idle"
+                    android:text="读取中"
+                    android:textColor="@color/text_secondary" />
+            </LinearLayout>
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="限制：只发现主动广播 mDNS 的服务；不广播的自定义端口仍需在「设置 → 管理端口转发」里手动添加。"
-                android:textSize="11sp"
+                android:text="自动扫描 HAOS 内部的 HomeKit / Home Assistant 等 mDNS 广播，补齐缺失的端口转发并重载局域网广播。过程不重启 QEMU，手动条目保持不变。"
+                android:textSize="12.5sp"
+                android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAutoDetect"
                 style="@style/PrimaryButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="12dp"
                 android:text="自动探测并应用" />
 
             <ProgressBar
@@ -78,12 +76,16 @@
                 android:id="@+id/tvAutoResult"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
+                android:padding="10dp"
+                android:background="@drawable/bg_code_box"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary"
-                android:textIsSelectable="true" />
+                android:textIsSelectable="true"
+                android:visibility="gone" />
         </LinearLayout>
 
+        <!-- Configured Broadcasts List Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -107,9 +109,15 @@
 
                 <TextView
                     android:id="@+id/tvServiceCount"
+                    style="@style/PillText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textSize="12sp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="3dp"
+                    android:paddingBottom="3dp"
+                    android:background="@drawable/bg_pill_idle"
+                    android:text="0 条"
                     android:textColor="@color/text_secondary" />
             </LinearLayout>
 
@@ -117,18 +125,24 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="来自 hk_mdns.services.txt；下面已把服务类型转成可读名称。原始 TSV 编辑在「高级设置」中。"
-                android:textSize="11sp"
+                android:text="来自 hk_mdns.services.txt；如需手工编辑原始表请前往「设置 → 高级设置」。"
+                android:textSize="11.5sp"
                 android:textColor="@color/text_secondary" />
 
+            <LinearLayout
+                android:id="@+id/llServiceCards"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical" />
+
             <TextView
-                android:id="@+id/tvServiceList"
+                android:id="@+id/tvServiceEmpty"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:textSize="13sp"
-                android:textColor="@color/text_primary"
-                android:textIsSelectable="true"
+                android:textColor="@color/text_secondary"
                 android:text="读取中…" />
         </LinearLayout>
 

@@ -4,21 +4,22 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Standalone port-forward editor: the list is read-only until "编辑" is tapped,
- * so the delete controls cannot be hit by accident.
+ * Standalone port-forward editor: read-only until "编辑" is tapped, merges
+ * latest config from disk before writing, validates duplicates immediately,
+ * and properly surfaces busy-action feedback.
  */
 class PortsActivity : BaseActivity() {
 
@@ -27,8 +28,8 @@ class PortsActivity : BaseActivity() {
     private lateinit var llPorts: LinearLayout
     private lateinit var tvPortsSummary: TextView
     private lateinit var tvMsg: TextView
-    private lateinit var btnEdit: Button
-    private lateinit var btnAddPort: Button
+    private lateinit var btnEdit: MaterialButton
+    private lateinit var btnAddPort: MaterialButton
     private lateinit var llEditActions: LinearLayout
 
     private var cfg: JSONObject? = null
@@ -47,11 +48,11 @@ class PortsActivity : BaseActivity() {
         btnAddPort = findViewById(R.id.btnAddPort)
         llEditActions = findViewById(R.id.llEditActions)
 
-        findViewById<View>(R.id.btnBack).setOnClickListener { onBackPressed() }
+        findViewById<View>(R.id.btnBack).setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         btnEdit.setOnClickListener { enterEdit() }
         btnAddPort.setOnClickListener { addPort() }
-        findViewById<Button>(R.id.btnCancel).setOnClickListener { cancelEdit() }
-        findViewById<Button>(R.id.btnSave).setOnClickListener { save() }
+        findViewById<View>(R.id.btnCancel).setOnClickListener { cancelEdit() }
+        findViewById<View>(R.id.btnSave).setOnClickListener { save() }
 
         loadConfig()
     }
@@ -64,11 +65,7 @@ class PortsActivity : BaseActivity() {
                 tvMsg.text = "读取配置失败 rc=${r.code}\n" + r.text()
                 return@read
             }
-            val o = try {
-                JSONObject(r.out)
-            } catch (e: Exception) {
-                null
-            }
+            val o = runCatching { JSONObject(r.out) }.getOrNull()
             if (o == null) {
                 tvMsg.text = "配置 JSON 解析失败"
                 return@read
@@ -90,7 +87,7 @@ class PortsActivity : BaseActivity() {
             editing = false
             dirty = false
             render()
-            tvMsg.text = "点击右上角「编辑」可添加、启停或删除端口。修改后点「保存到配置」才写入。"
+            tvMsg.text = "点击右上角「编辑」可添加、启停或删除端口转发。"
         }
     }
 
@@ -98,7 +95,7 @@ class PortsActivity : BaseActivity() {
         editing = true
         dirty = false
         render()
-        tvMsg.text = "编辑模式：修改端口后点「保存到配置」生效；点「取消」放弃修改。"
+        tvMsg.text = "编辑模式：修改后点击底部「保存到配置」写入。"
     }
 
     private fun cancelEdit() {
@@ -115,7 +112,7 @@ class PortsActivity : BaseActivity() {
     }
 
     private fun save() {
-        val o = cfg ?: run {
+        val base = cfg ?: run {
             tvMsg.text = "配置尚未加载，无法保存"
             return
         }
@@ -133,26 +130,41 @@ class PortsActivity : BaseActivity() {
                     .put("enabled", p.enabled)
             )
         }
-        o.put("ports", arr)
-        Actions.run("保存端口转发", { HaosCtl.configSet(o.toString()) }) { r ->
+        val fallbackJson = base.toString()
+        val started = Actions.run("保存端口转发", {
+            // Re-read latest config from disk so other settings changed concurrently are preserved
+            val latest = HaosCtl.configGet()
+            val target = if (latest.ok) {
+                runCatching { JSONObject(latest.out) }.getOrElse { JSONObject(fallbackJson) }
+            } else {
+                JSONObject(fallbackJson)
+            }
+            target.put("ports", arr)
+            HaosCtl.configSet(target.toString())
+        }) { r ->
             if (isFinishing || isDestroyed) return@run
             if (r.ok) {
                 dirty = false
                 editing = false
-                render()
-                tvMsg.text = "已保存到 app.config.json；重启 QEMU 后生效。"
+                loadConfig()
+                tvMsg.text = "已保存到 app.config.json；重启 HAOS 后生效。"
             } else {
                 tvMsg.text = "保存失败 rc=${r.code}\n" + r.text()
             }
+        }
+        if (!started) {
+            tvMsg.text = "有其他操作正在执行，请稍候重试"
+        } else {
+            tvMsg.text = "保存中…"
         }
     }
 
     private fun render() {
         llPorts.removeAllViews()
-        tvPortsSummary.text = "共 ${ports.size} 条，${ports.count { it.enabled }} 条启用"
+        tvPortsSummary.text = "共 ${ports.size} 条，${ports.count { it.enabled }} 条已启用"
         if (ports.isEmpty()) {
             llPorts.addView(TextView(this).apply {
-                text = "（无）"
+                text = "（无端口转发规则）"
                 textSize = 13f
                 setTextColor(color(R.color.text_secondary))
                 setPadding(0, dp(6), 0, dp(6))
@@ -161,12 +173,12 @@ class PortsActivity : BaseActivity() {
         ports.forEachIndexed { index, p ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = ContextCompat.getDrawable(this@PortsActivity, R.drawable.bg_row)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = ContextCompat.getDrawable(this@PortsActivity, R.drawable.bg_card)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
+                ).apply { bottomMargin = dp(10) }
             }
 
             val top = LinearLayout(this).apply {
@@ -179,14 +191,16 @@ class PortsActivity : BaseActivity() {
             }
             left.addView(TextView(this).apply {
                 text = Labels.port(p.host).name
-                textSize = 14f
+                textSize = 14.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setTextColor(color(R.color.text_primary))
             })
             left.addView(TextView(this).apply {
-                text = "${p.proto}  ${p.host} → ${p.guest}"
-                textSize = 12f
+                text = "${p.proto.uppercase()}  ${p.host} → ${p.guest}"
+                textSize = 12.5f
+                typeface = android.graphics.Typeface.MONOSPACE
                 setTextColor(color(R.color.text_secondary))
-                setPadding(0, dp(2), 0, 0)
+                setPadding(0, dp(3), 0, 0)
             })
             top.addView(left)
 
@@ -195,17 +209,11 @@ class PortsActivity : BaseActivity() {
                     text = if (p.enabled) "启用" else "停用"
                     textSize = 12f
                     setTextColor(color(if (p.enabled) R.color.ok else R.color.text_secondary))
-                    setPadding(dp(12), dp(4), dp(12), dp(4))
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
                     setBackgroundResource(if (p.enabled) R.drawable.bg_pill_ok else R.drawable.bg_pill_idle)
                 })
             } else {
-                top.addView(TextView(this).apply {
-                    text = "启用"
-                    textSize = 11f
-                    setTextColor(color(R.color.text_secondary))
-                    setPadding(0, 0, dp(6), 0)
-                })
-                top.addView(Switch(this).apply {
+                top.addView(MaterialSwitch(this).apply {
                     isChecked = p.enabled
                     setOnCheckedChangeListener { _, v ->
                         p.enabled = v
@@ -242,7 +250,7 @@ class PortsActivity : BaseActivity() {
     private fun confirmDelete(index: Int, p: PortRow) {
         AlertDialog.Builder(this)
             .setTitle("删除端口转发")
-            .setMessage("${p.proto} ${p.host} → ${p.guest}\n\n只修改当前编辑中的列表，点「保存到配置」后才会写入。")
+            .setMessage("${p.proto.uppercase()} ${p.host} → ${p.guest}\n\n仅从编辑列表移除，点「保存到配置」后生效。")
             .setNegativeButton("取消", null)
             .setPositiveButton("删除") { _, _ ->
                 if (index in ports.indices) {
@@ -267,7 +275,7 @@ class PortsActivity : BaseActivity() {
 
         val dlg = AlertDialog.Builder(this)
             .setTitle("添加端口转发")
-            .setMessage("宿主端口是手机侧监听端口；guest 端口是 HAOS 内部服务端口。")
+            .setMessage("宿主端口为手机侧监听端口；guest 端口为 HAOS 内部端口。")
             .setView(v)
             .setNegativeButton("取消", null)
             .setPositiveButton("添加", null)
@@ -281,6 +289,10 @@ class PortsActivity : BaseActivity() {
                     return@setOnClickListener
                 }
                 val proto = if (spProto.selectedItemPosition == 1) "udp" else "tcp"
+                if (ports.any { it.proto == proto && it.host == h }) {
+                    Toast.makeText(this, "宿主端口 $proto:$h 已存在", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 ports.add(PortRow(proto, h, g, true))
                 dirty = true
                 render()
@@ -290,6 +302,7 @@ class PortsActivity : BaseActivity() {
         dlg.show()
     }
 
+    @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (editing) {
             cancelEdit()

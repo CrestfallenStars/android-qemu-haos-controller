@@ -8,25 +8,33 @@ object HaosCtl {
     const val TOKEN_MDNS_DOWN = "mdns-down"
 
     fun status(): Status? {
-        val r = RootShell.ctl("status", "--json")
+        val r = RootShell.ctl("status", "--json", timeoutSec = 20)
         if (!r.ok) return null
         return Status.parse(r.out)
     }
 
-    fun statusText(): String = RootShell.ctl("status").text()
+    fun statusText(): String = RootShell.ctl("status", timeoutSec = 20).text()
 
-    fun start(): RootShell.Result = RootShell.ctl("start")
+    fun start(): RootShell.Result = RootShell.ctl("start", timeoutSec = 60)
 
+    /** Graceful powerdown in haosctl waits up to 60s + 10s quit + 2s kill; allow generous timeout. */
     fun stop(force: Boolean): RootShell.Result =
         if (force) {
-            RootShell.ctl("stop", "--force", "--confirm", TOKEN_STOP_QEMU)
+            RootShell.ctl("stop", "--force", "--confirm", TOKEN_STOP_QEMU, timeoutSec = 40)
         } else {
-            RootShell.ctl("stop", "--confirm", TOKEN_STOP_QEMU)
+            RootShell.ctl("stop", "--confirm", TOKEN_STOP_QEMU, timeoutSec = 100)
         }
 
-    fun restart(): RootShell.Result = RootShell.ctl("restart", "--confirm", TOKEN_STOP_QEMU)
+    /** Full QEMU process restart (stop + start) so updated config parameters take effect. */
+    fun restart(force: Boolean = false): RootShell.Result =
+        if (force) {
+            RootShell.ctl("restart", "--force", "--confirm", TOKEN_STOP_QEMU, timeoutSec = 90)
+        } else {
+            RootShell.ctl("restart", "--confirm", TOKEN_STOP_QEMU, timeoutSec = 150)
+        }
 
-    fun reset(): RootShell.Result = RootShell.ctl("reset", "--confirm", TOKEN_STOP_QEMU)
+    /** Fast guest reset via QEMU monitor system_reset (does not relaunch QEMU). */
+    fun reset(): RootShell.Result = RootShell.ctl("reset", "--confirm", TOKEN_STOP_QEMU, timeoutSec = 25)
 
     fun logs(which: String, lines: Int): RootShell.Result =
         RootShell.ctl("logs", which, lines.toString(), timeoutSec = 40)
@@ -37,19 +45,23 @@ object HaosCtl {
 
     fun monitor(cmd: String, confirm: String? = null): RootShell.Result =
         if (confirm == null) {
-            RootShell.ctl("monitor", cmd)
+            RootShell.ctl("monitor", cmd, timeoutSec = 25)
         } else {
-            RootShell.ctl("monitor", cmd, "--confirm", confirm)
+            RootShell.ctl("monitor", cmd, "--confirm", confirm, timeoutSec = 25)
         }
 
-    fun doctor(): RootShell.Result = RootShell.ctl("doctor", timeoutSec = 40)
+    fun doctor(): RootShell.Result = RootShell.ctl("doctor", timeoutSec = 45)
 
     fun mdnsStatus(): RootShell.Result = RootShell.ctl("mdns", "status")
-    fun mdnsReload(): RootShell.Result = RootShell.ctl("mdns", "reload")
+    fun mdnsReload(): RootShell.Result = RootShell.ctl("mdns", "reload", timeoutSec = 30)
 
-    /** Detect _hap services inside the guest, write the managed block and reload. */
+    /** Atomically validate, save, and reload hk_mdns.services.txt via stdin. */
+    fun mdnsSet(content: String): RootShell.Result =
+        RootShell.ctl("mdns", "set", stdin = content, timeoutSec = 30)
+
+    /** Detect services inside the guest, write the managed block and reload. */
     fun mdnsAutodetect(): RootShell.Result =
-        RootShell.ctl("mdns", "autodetect", timeoutSec = 120)
+        RootShell.ctl("mdns", "autodetect", timeoutSec = 140)
 
     fun portsList(): RootShell.Result = RootShell.ctl("ports", "list")
 
@@ -68,4 +80,8 @@ object HaosCtl {
 
     fun swapOn(): RootShell.Result = RootShell.ctl("swap", "on", timeoutSec = 120)
     fun protectOn(): RootShell.Result = RootShell.ctl("protect", "on")
+
+    /** Android 12+ Phantom Process Killer inspection and mitigation. */
+    fun phantomStatus(): RootShell.Result = RootShell.ctl("phantom", "status")
+    fun phantomDisable(): RootShell.Result = RootShell.ctl("phantom", "disable")
 }

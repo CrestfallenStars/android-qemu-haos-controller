@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 字重 600（SemiBold）：卡片标题、分区小标题、胶囊徽标、强调数值 -->
-<font-family xmlns:android="http://schemas.android.com/apk/res/android">
-    <font
-        android:font="@font/noto_sans_sc"
-        android:fontStyle="normal"
-        android:fontWeight="600"
-        android:fontVariationSettings="'wght' 600" />
-</font-family>

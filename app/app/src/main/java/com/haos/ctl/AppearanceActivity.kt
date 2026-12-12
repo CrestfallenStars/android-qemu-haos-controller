@@ -2,23 +2,21 @@ package com.haos.ctl
 
 import android.os.Bundle
 import android.view.View
-import android.widget.CheckBox
 import android.widget.RadioGroup
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
+import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
 
-/** Theme, font family, font scale and other UI-only preferences. */
+/** Theme, font scale and dashboard display preferences. */
 class AppearanceActivity : BaseActivity() {
 
     private lateinit var rgTheme: RadioGroup
-    private lateinit var swFollowFont: Switch
-    private lateinit var swFollowScale: Switch
+    private lateinit var swFollowScale: MaterialSwitch
     private lateinit var sbFontScale: SeekBar
     private lateinit var tvScaleValue: TextView
-    private lateinit var cbMemIndicator: CheckBox
+    private lateinit var cbMemIndicator: MaterialSwitch
     private var binding = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,7 +24,6 @@ class AppearanceActivity : BaseActivity() {
         setContentView(R.layout.activity_appearance)
 
         rgTheme = findViewById(R.id.rgTheme)
-        swFollowFont = findViewById(R.id.swFollowFont)
         swFollowScale = findViewById(R.id.swFollowScale)
         sbFontScale = findViewById(R.id.sbFontScale)
         tvScaleValue = findViewById(R.id.tvScaleValue)
@@ -39,7 +36,6 @@ class AppearanceActivity : BaseActivity() {
             UiPrefs.THEME_DARK -> rgTheme.check(R.id.rbThemeDark)
             else -> rgTheme.check(R.id.rbThemeSystem)
         }
-        swFollowFont.isChecked = UiPrefs.followSystemFont(this)
         swFollowScale.isChecked = UiPrefs.followSystemFontScale(this)
         cbMemIndicator.isChecked = UiPrefs.showMemoryIndicator(this)
         updateScaleUi()
@@ -57,14 +53,8 @@ class AppearanceActivity : BaseActivity() {
             if (AppCompatDelegate.getDefaultNightMode() != target) {
                 switchNightModeSmoothly(target)
             } else {
-                recreateSmoothly(target)
+                recreateSmoothly()
             }
-        }
-
-        swFollowFont.setOnCheckedChangeListener { _, checked ->
-            if (binding) return@setOnCheckedChangeListener
-            UiPrefs.setFollowSystemFont(this, checked)
-            recreateSmoothly()
         }
 
         swFollowScale.setOnCheckedChangeListener { _, checked ->

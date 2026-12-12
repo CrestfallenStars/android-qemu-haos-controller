@@ -1,22 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 设置（选中）：三组滑杆，实心旋钮 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Sliders / Settings filled -->
     <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.4"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#000000"
+        android:strokeWidth="2.2"
         android:strokeLineCap="round"
-        android:pathData="M3,6 H11.1 M17.9,6 H21 M3,12 H5.6 M12.4,12 H21 M3,18 H12.6 M19.4,18 H21" />
+        android:pathData="M4,6h16M4,12h16M4,18h16" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M14.5,3.3 A2.7,2.7 0 1 0 14.5,8.7 A2.7,2.7 0 1 0 14.5,3.3 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M9,9.3 A2.7,2.7 0 1 0 9,14.7 A2.7,2.7 0 1 0 9,9.3 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M16,15.3 A2.7,2.7 0 1 0 16,20.7 A2.7,2.7 0 1 0 16,15.3 Z" />
+        android:fillColor="#000000"
+        android:pathData="M10,3.2a2.8,2.8 0 1,0 0,5.6a2.8,2.8 0 1,0 0,-5.6zM16,9.2a2.8,2.8 0 1,0 0,5.6a2.8,2.8 0 1,0 0,-5.6zM12,15.2a2.8,2.8 0 1,0 0,5.6a2.8,2.8 0 1,0 0,-5.6z" />
 </vector>
