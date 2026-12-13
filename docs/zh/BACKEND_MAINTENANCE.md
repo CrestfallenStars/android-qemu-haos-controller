@@ -1,8 +1,10 @@
-# 后端架构与维护手册（Backend Maintenance Guide）
+# 后端架构与维护手册
 
-> **适用版本**：`haosctl` v3.1.0 / `TERMUX_CONTRACT.md` v3.1.0 / Commit `d3fbd83+`（分支 `feat/v1.0.0-fixes-and-m3-ui`）  
-> **适用范围**：Android 端传输层与资产引导、Termux 认证本地桥接守护进程、Termux 控制入口 `haosctl`、S0–S7 一键安装状态机引擎、自动化测试体系。  
-> **前端边界**：本文不涵盖 Material 3 UI 布局、字体/主题系统、`LogsFragment`、`DashboardFragment`、`SetupWizardActivity` 等前端 UI 层（详见前端 PRD 与 [TERMUX_CONTRACT.md](./TERMUX_CONTRACT.md)）。
+[English](../en/BACKEND_MAINTENANCE.md) | 简体中文
+
+> 适用版本：`haosctl` v3.1.0 / `v1.0.0-beta`  
+> 适用范围：Android 端传输层与资产引导、Termux 认证本地桥接守护进程、Termux 控制入口 `haosctl`、S0-S7 一键安装状态机引擎、自动化测试体系。  
+> 前端边界：本文不涵盖 Material 3 UI 布局、字体/主题系统、`LogsFragment`、`DashboardFragment`、`SetupWizardActivity` 等前端 UI 层（详见 [FRONTEND_MAINTENANCE.md](./FRONTEND_MAINTENANCE.md) 与 [TERMUX_CONTRACT.md](./TERMUX_CONTRACT.md)）。
 
 ---
 

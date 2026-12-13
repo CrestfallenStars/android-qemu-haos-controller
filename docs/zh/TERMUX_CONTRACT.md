@@ -1,5 +1,7 @@
 # TERMUX_CONTRACT
 
+[English](../en/TERMUX_CONTRACT.md) | 简体中文
+
 > Android App 与 Termux 控制层（`haosctl` v3.1.0）的接口契约。
 > 默认工作目录：`/data/data/com.termux/files/home/haos`（下称 `$H`，可通过 `HAOSCTL_DIR` 覆盖）。
 > 支持双执行模式：**Root 模式**（`su -c`）与 **非 Root 模式**（Termux `RUN_COMMAND` 冷启动握手 + 本机回环 `127.0.0.1:18443` 认证 HTTP 桥接守护进程 `haos_bridge.py`）。
@@ -70,7 +72,7 @@ $H/
 
 ## 4. `app.config.json` 字段约定
 
-参考根目录 [config.example.json](./config.example.json)：
+参考根目录 [config.example.json](../../config.example.json)：
 
 - `version`（int）：配置版本 `1`
 - `mode`（string）：当前固定 `"slirp"`

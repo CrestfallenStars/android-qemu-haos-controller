@@ -1,8 +1,10 @@
-# 前端架构与维护手册（Frontend Maintenance Guide）
+# 前端架构与维护手册
 
-> **适用版本**：Android App `v1.0.0`（`versionCode 16`，`minSdk 28` / `targetSdk 34`）/ Commit `9e85b06+`（分支 `feat/v1.0.0-fixes-and-m3-ui`）  
-> **适用范围**：Material 3 界面体系、内置 `Noto Sans SC` 四档字重引擎、单窗口原地主题/字体过渡系统、Logs 页面防跳顶与动效状态机、Dashboard 指标与进度条规范、4 步可视化一键安装向导 UI、能力集动态适配及前端自动化测试。  
-> **后端边界**：本文不涵盖 Termux 侧 `haosctl`、`haos_bridge.py`、`haosctl_install.py`、`hk_mdns.c` 与双模式传输层内部实现（详见 [BACKEND_MAINTENANCE.md](./BACKEND_MAINTENANCE.md) 与 [TERMUX_CONTRACT.md](./TERMUX_CONTRACT.md)）。
+[English](../en/FRONTEND_MAINTENANCE.md) | 简体中文
+
+> 适用版本：Android App `v1.0.0-beta`（`versionCode 17`，`minSdk 28` / `targetSdk 34`）  
+> 适用范围：Material 3 界面体系、内置 `Noto Sans SC` 四档字重引擎、单窗口原地主题/字体过渡系统、中英文多语言资源、自适应图标、Logs 页面防跳顶与动效状态机、Dashboard 指标与性能监控面板、5 步可视化一键安装向导 UI、能力集动态适配及前端自动化测试。  
+> 后端边界：本文不涵盖 Termux 侧 `haosctl`、`haos_bridge.py`、`haosctl_install.py`、`hk_mdns.c` 与双模式传输层内部实现（详见 [BACKEND_MAINTENANCE.md](./BACKEND_MAINTENANCE.md) 与 [TERMUX_CONTRACT.md](./TERMUX_CONTRACT.md)）。
 
 ---
 
