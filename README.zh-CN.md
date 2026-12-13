@@ -137,3 +137,8 @@ cd app && ./gradlew testDebugUnitTest
 - 变更日志：[CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md) | [English](./CHANGELOG.md)
 - 历史归档：[legacy/README.md](./legacy/README.md)
 - 字体许可：内置 Noto Sans SC 遵循 SIL Open Font License 1.1（见 [OFL.txt](./app/app/src/main/assets/fonts/OFL.txt)）
+
+## 致谢
+
+- 感谢 [KSHRN](https://github.com/KSHRN) 对 v3.1 Termux 控制层、非 Root 桥接守护进程、S0-S7 安装引擎与 Material 3 前端架构的重要贡献。
+- 感谢 Google Antigravity 在开发整合、调试排错、双语本地化与发布自动化过程中的协助。

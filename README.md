@@ -137,3 +137,8 @@ cd app && ./gradlew testDebugUnitTest
 - Changelog: [CHANGELOG.md](./CHANGELOG.md) | [中文](./CHANGELOG.zh-CN.md)
 - Archived Pre-1.0 Files: [legacy/README.md](./legacy/README.md)
 - Bundled Font License: Noto Sans SC under SIL Open Font License 1.1 ([OFL.txt](./app/app/src/main/assets/fonts/OFL.txt))
+
+## Acknowledgments
+
+- [KSHRN](https://github.com/KSHRN) for major contributions to the v3.1 Termux control layer, Non-Root bridge, S0-S7 installer engine, and Material 3 frontend architecture.
+- Google Antigravity for development, debugging, localization, and release engineering assistance.
