@@ -1,5 +1,8 @@
 package com.haos.ctl
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -10,6 +13,7 @@ import android.widget.ImageView
 import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -39,6 +43,8 @@ class AppearanceActivity : BaseActivity() {
     private lateinit var tvScaleValue: TextView
     private lateinit var rvDashboardCards: RecyclerView
     private lateinit var cbMemIndicator: MaterialSwitch
+    private lateinit var llPerfMonitorSettings: View
+    private lateinit var tvChartXStepValue: TextView
     private lateinit var swChartBars: MaterialSwitch
     private lateinit var swChartCpu: MaterialSwitch
     private lateinit var swChartQemuMem: MaterialSwitch
@@ -47,6 +53,8 @@ class AppearanceActivity : BaseActivity() {
     private val cardItems = mutableListOf<CardItem>()
     private lateinit var cardAdapter: CardOrderAdapter
     private lateinit var touchHelper: ItemTouchHelper
+    private var perfSettingsAnimator: ValueAnimator? = null
+    private var perfSettingsExpanded = true
     private var binding = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +68,8 @@ class AppearanceActivity : BaseActivity() {
         tvScaleValue = findViewById(R.id.tvScaleValue)
         rvDashboardCards = findViewById(R.id.rvDashboardCards)
         cbMemIndicator = findViewById(R.id.cbMemIndicator)
+        llPerfMonitorSettings = findViewById(R.id.llPerfMonitorSettings)
+        tvChartXStepValue = findViewById(R.id.tvChartXStepValue)
         swChartBars = findViewById(R.id.swChartBars)
         swChartCpu = findViewById(R.id.swChartCpu)
         swChartQemuMem = findViewById(R.id.swChartQemuMem)
@@ -69,7 +79,9 @@ class AppearanceActivity : BaseActivity() {
         findViewById<View>(R.id.btnResetDashboardCards).setOnClickListener {
             UiPrefs.resetDashboardLayout(this)
             reloadCardItems()
+            setPerfSettingsVisible(true, animate = true)
         }
+        findViewById<View>(R.id.rowChartXStep).setOnClickListener { pickChartXStep() }
 
         when (UiPrefs.themeMode(this)) {
             UiPrefs.THEME_LIGHT -> rgTheme.check(R.id.rbThemeLight)
@@ -83,8 +95,10 @@ class AppearanceActivity : BaseActivity() {
         swChartCpu.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_CPU)
         swChartQemuMem.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_QEMU_MEM)
         swChartHostMem.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_HOST_MEM)
+        tvChartXStepValue.text = UiPrefs.perfChartXScale(this).shortLabel
         updateScaleUi()
         setupCardOrderList()
+        setPerfSettingsVisible(UiPrefs.isDashboardCardVisible(this, UiPrefs.CARD_PERF), animate = false)
         binding = false
 
         rgTheme.setOnCheckedChangeListener { _, checkedId ->
@@ -140,6 +154,98 @@ class AppearanceActivity : BaseActivity() {
         bindChartToggle(swChartCpu, UiPrefs.CHART_CPU)
         bindChartToggle(swChartQemuMem, UiPrefs.CHART_QEMU_MEM)
         bindChartToggle(swChartHostMem, UiPrefs.CHART_HOST_MEM)
+    }
+
+    override fun onDestroy() {
+        perfSettingsAnimator?.cancel()
+        perfSettingsAnimator = null
+        super.onDestroy()
+    }
+
+    private fun pickChartXStep() {
+        val scales = UiPrefs.CHART_X_SCALES
+        val current = UiPrefs.perfChartXScale(this)
+        val checked = scales.indexOfFirst { it.stepSec == current.stepSec }.coerceAtLeast(0)
+        val labels = scales.map { it.label }.toTypedArray()
+        alertDialogBuilder()
+            .setTitle("图表 X 轴单位间距")
+            .setSingleChoiceItems(labels, checked) { dlg, which ->
+                val chosen = scales[which]
+                UiPrefs.setPerfChartXStepSec(this, chosen.stepSec)
+                tvChartXStepValue.text = chosen.shortLabel
+                dlg.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun setPerfSettingsVisible(visible: Boolean, animate: Boolean) {
+        perfSettingsExpanded = visible
+        perfSettingsAnimator?.cancel()
+        perfSettingsAnimator = null
+
+        if (!animate) {
+            llPerfMonitorSettings.visibility = if (visible) View.VISIBLE else View.GONE
+            llPerfMonitorSettings.alpha = 1f
+            llPerfMonitorSettings.layoutParams = llPerfMonitorSettings.layoutParams.apply {
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            return
+        }
+
+        val parentW = (llPerfMonitorSettings.parent as? View)?.let { it.width - it.paddingStart - it.paddingEnd }
+            ?.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - (64 * resources.displayMetrics.density).toInt())
+        llPerfMonitorSettings.measure(
+            View.MeasureSpec.makeMeasureSpec(parentW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val fullH = llPerfMonitorSettings.measuredHeight.coerceAtLeast(1)
+        val startH = if (llPerfMonitorSettings.visibility == View.VISIBLE) llPerfMonitorSettings.height else 0
+        val endH = if (visible) fullH else 0
+
+        if (visible && llPerfMonitorSettings.visibility != View.VISIBLE) {
+            llPerfMonitorSettings.layoutParams = llPerfMonitorSettings.layoutParams.apply { height = 0 }
+            llPerfMonitorSettings.alpha = 0f
+            llPerfMonitorSettings.visibility = View.VISIBLE
+        }
+        if (startH == endH) {
+            if (!visible) llPerfMonitorSettings.visibility = View.GONE
+            llPerfMonitorSettings.alpha = 1f
+            llPerfMonitorSettings.layoutParams = llPerfMonitorSettings.layoutParams.apply {
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            return
+        }
+
+        perfSettingsAnimator = ValueAnimator.ofInt(startH, endH).apply {
+            duration = 220L
+            interpolator = FastOutSlowInInterpolator()
+            var cancelled = false
+            addUpdateListener { anim ->
+                val h = anim.animatedValue as Int
+                llPerfMonitorSettings.layoutParams = llPerfMonitorSettings.layoutParams.apply { height = h }
+                llPerfMonitorSettings.alpha = (h.toFloat() / fullH).coerceIn(0f, 1f)
+                llPerfMonitorSettings.requestLayout()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled) return
+                    if (!perfSettingsExpanded) {
+                        llPerfMonitorSettings.visibility = View.GONE
+                    }
+                    llPerfMonitorSettings.alpha = 1f
+                    llPerfMonitorSettings.layoutParams = llPerfMonitorSettings.layoutParams.apply {
+                        height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    }
+                    llPerfMonitorSettings.requestLayout()
+                }
+            })
+            start()
+        }
     }
 
     private fun bindChartToggle(sw: MaterialSwitch, chartId: String) {
@@ -260,6 +366,9 @@ class AppearanceActivity : BaseActivity() {
                 holder.toggle.setOnCheckedChangeListener { _, checked ->
                     item.visible = checked
                     UiPrefs.setDashboardCardVisible(this@AppearanceActivity, item.id, checked)
+                    if (item.id == UiPrefs.CARD_PERF) {
+                        setPerfSettingsVisible(checked, animate = true)
+                    }
                 }
             }
             // Ensure dynamically bound RecyclerView rows follow active theme & typography immediately

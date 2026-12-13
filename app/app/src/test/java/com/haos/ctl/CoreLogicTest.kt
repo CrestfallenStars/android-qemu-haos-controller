@@ -362,5 +362,15 @@ class CoreLogicTest {
         assertEquals(false, ShizukuHelper.isSdkSupported(29))
         assertEquals(true, ShizukuHelper.isSdkSupported(30))
         assertEquals(true, ShizukuHelper.isSdkSupported(34))
+
+        // Chart X-axis formatting & auto-zoomed Y-axis math
+        assertEquals("现在", PerfChartView.formatTimeOffset(0))
+        assertEquals("-30s", PerfChartView.formatTimeOffset(30))
+        assertEquals("-2m", PerfChartView.formatTimeOffset(120))
+        assertEquals(10, UiPrefs.chartXScaleForStep(10).stepSec)
+        assertEquals(30, UiPrefs.chartXScaleForStep(999).stepSec)
+        val zoomedCpu = PerfChartView.computeYRange(listOf(61f, 64f, 62f), "%", 100f)
+        assertTrue(zoomedCpu.min >= 40f && zoomedCpu.min < 61f)
+        assertTrue(zoomedCpu.max > 64f && zoomedCpu.max <= 85f)
     }
 }

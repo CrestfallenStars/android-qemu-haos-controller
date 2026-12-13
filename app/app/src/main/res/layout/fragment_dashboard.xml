@@ -495,38 +495,18 @@
             android:padding="16dp"
             android:background="@drawable/bg_card">
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                style="@style/CardTitle"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <TextView
-                    style="@style/CardTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="性能监控面板" />
-
-                <TextView
-                    android:id="@+id/tvPerfSampleCount"
-                    style="@style/PillText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="9dp"
-                    android:paddingEnd="9dp"
-                    android:paddingTop="3dp"
-                    android:paddingBottom="3dp"
-                    android:background="@drawable/bg_pill_idle"
-                    android:text="实时采样"
-                    android:textColor="@color/text_secondary" />
-            </LinearLayout>
+                android:text="性能监控面板" />
 
             <TextView
+                android:id="@+id/tvPerfPanelSub"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="每 10 秒自动采样（保留最近 10 分钟）；可在「设置 → 外观」拖拽排序或开关单项图表。"
+                android:text="每 10 秒采样 · X 轴每格 30 秒 · 可在「设置 → 外观」排序或调整刻度。"
                 android:textSize="11.5sp"
                 android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
@@ -610,10 +590,9 @@
                 <com.haos.ctl.PerfChartView
                     android:id="@+id/chartCpu"
                     android:layout_width="match_parent"
-                    android:layout_height="92dp"
+                    android:layout_height="122dp"
                     android:layout_marginTop="6dp"
-                    android:padding="4dp"
-                    android:background="@drawable/bg_preview_box" />
+                    android:background="@drawable/bg_chart_dark" />
             </LinearLayout>
 
             <!-- Chart 3: QEMU RSS vs Swap Trend -->
@@ -639,10 +618,9 @@
                 <com.haos.ctl.PerfChartView
                     android:id="@+id/chartQemuMem"
                     android:layout_width="match_parent"
-                    android:layout_height="96dp"
+                    android:layout_height="126dp"
                     android:layout_marginTop="6dp"
-                    android:padding="4dp"
-                    android:background="@drawable/bg_preview_box" />
+                    android:background="@drawable/bg_chart_dark" />
             </LinearLayout>
 
             <!-- Chart 4: Host RAM & Swap % Trend -->
@@ -668,10 +646,9 @@
                 <com.haos.ctl.PerfChartView
                     android:id="@+id/chartHostMem"
                     android:layout_width="match_parent"
-                    android:layout_height="96dp"
+                    android:layout_height="126dp"
                     android:layout_marginTop="6dp"
-                    android:padding="4dp"
-                    android:background="@drawable/bg_preview_box" />
+                    android:background="@drawable/bg_chart_dark" />
             </LinearLayout>
 
             <TextView

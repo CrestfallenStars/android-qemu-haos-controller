@@ -281,55 +281,81 @@
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginTop="12dp"
-                    android:layout_marginBottom="10dp"
-                    android:background="@color/divider" />
-
-                <TextView
-                    style="@style/CardValueStrong"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="性能监控面板图表项" />
-
-                <TextView
+                <LinearLayout
+                    android:id="@+id/llPerfMonitorSettings"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="自由勾选需要在「性能监控面板」中展示的图表与指标，可独立组合。立即生效。"
-                    android:textSize="12sp"
-                    android:textColor="@color/text_secondary" />
+                    android:orientation="vertical"
+                    android:clipChildren="true">
 
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/swChartBars"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="手机内存与 Swap 使用率进度条"
-                    android:textSize="13.5sp" />
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="12dp"
+                        android:layout_marginBottom="10dp"
+                        android:background="@color/divider" />
 
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/swChartCpu"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="QEMU CPU 占用趋势图"
-                    android:textSize="13.5sp" />
+                    <TextView
+                        style="@style/CardValueStrong"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="性能监控面板设置" />
 
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/swChartQemuMem"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="QEMU 常驻 / 换出内存趋势图"
-                    android:textSize="13.5sp" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="自由勾选需要展示的图表，并可调整图表 X 轴时间刻度间距。立即生效。"
+                        android:textSize="12sp"
+                        android:textColor="@color/text_secondary" />
 
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/swChartHostMem"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="手机内存与 Swap 趋势图"
-                    android:textSize="13.5sp" />
+                    <LinearLayout
+                        android:id="@+id/rowChartXStep"
+                        style="@style/SettingRow"
+                        android:layout_marginTop="8dp">
+
+                        <TextView
+                            style="@style/SettingRowLabel"
+                            android:text="图表 X 轴单位间距" />
+
+                        <TextView
+                            android:id="@+id/tvChartXStepValue"
+                            style="@style/SettingRowValue"
+                            android:text="每格 30 秒 · 2 分钟" />
+
+                        <ImageView
+                            style="@style/SettingRowChevron" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swChartBars"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="手机内存与 Swap 使用率进度条"
+                        android:textSize="13.5sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swChartCpu"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="QEMU CPU 占用趋势图"
+                        android:textSize="13.5sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swChartQemuMem"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="QEMU 常驻 / 换出内存趋势图"
+                        android:textSize="13.5sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swChartHostMem"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="手机内存与 Swap 趋势图"
+                        android:textSize="13.5sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <View

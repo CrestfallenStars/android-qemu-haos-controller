@@ -76,6 +76,8 @@ object TermuxBootstrap {
         val h = RootShell.H
         val mk = RootShell.raw("mkdir -p '$h/work'", timeoutSec = 10)
         if (!mk.ok) return mk
+        val termuxUid = RootShell.raw("stat -c '%u:%g' /data/data/com.termux/files/home 2>/dev/null", timeoutSec = 5)
+            .out.trim().takeIf { Regex("^\\d+:\\d+$").matches(it) && !it.startsWith("0:") }
 
         val updated = mutableListOf<String>()
         val skipped = mutableListOf<String>()
@@ -103,6 +105,10 @@ object TermuxBootstrap {
                 return RootShell.Result(res.code, res.out, "部署 ${spec.name} 失败: ${res.err}")
             }
             updated.add(spec.name)
+        }
+        // Preserve Termux UID/GID so Termux interactive shell & Non-Root switching remain writable
+        if (termuxUid != null) {
+            RootShell.raw("chown -R $termuxUid '$h'", timeoutSec = 10)
         }
         val summary = JSONObject().apply {
             put("ok", true)

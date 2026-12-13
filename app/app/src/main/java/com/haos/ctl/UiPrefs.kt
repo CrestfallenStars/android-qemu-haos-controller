@@ -21,6 +21,7 @@ object UiPrefs {
     private const val KEY_DASHBOARD_ORDER = "dashboard_card_order"
     private const val KEY_CARD_VIS_PREFIX = "dashboard_card_vis_"
     private const val KEY_CHART_VIS_PREFIX = "perf_chart_vis_"
+    private const val KEY_CHART_X_STEP_SEC = "perf_chart_x_step_sec"
 
     const val LAUNCH_MODE_UNSET = ""
     const val LAUNCH_MODE_ROOT = "root"
@@ -37,6 +38,16 @@ object UiPrefs {
     const val CHART_CPU = "cpu"
     const val CHART_QEMU_MEM = "qemu_mem"
     const val CHART_HOST_MEM = "host_mem"
+
+    /** Supported X-axis grid unit spacings (in seconds) and their matching visible time windows. */
+    data class XAxisScale(val stepSec: Int, val windowSec: Int, val label: String, val shortLabel: String)
+
+    val CHART_X_SCALES = listOf(
+        XAxisScale(10, 60, "每格 10 秒（显示最近 1 分钟）", "每格 10 秒 · 1 分钟"),
+        XAxisScale(30, 120, "每格 30 秒（显示最近 2 分钟）", "每格 30 秒 · 2 分钟"),
+        XAxisScale(60, 300, "每格 1 分钟（显示最近 5 分钟）", "每格 1 分钟 · 5 分钟"),
+        XAxisScale(120, 600, "每格 2 分钟（显示最近 10 分钟）", "每格 2 分钟 · 10 分钟")
+    )
 
     const val MIN_FONT_SCALE = 0.8f
     const val MAX_FONT_SCALE = 1.4f
@@ -191,6 +202,17 @@ object UiPrefs {
 
     fun setPerfChartEnabled(c: Context, chartId: String, enabled: Boolean) {
         prefs(c).edit().putBoolean(KEY_CHART_VIS_PREFIX + chartId, enabled).apply()
+    }
+
+    fun chartXScaleForStep(stepSec: Int): XAxisScale =
+        CHART_X_SCALES.firstOrNull { it.stepSec == stepSec } ?: CHART_X_SCALES[1]
+
+    fun perfChartXScale(c: Context): XAxisScale =
+        chartXScaleForStep(prefs(c).getInt(KEY_CHART_X_STEP_SEC, 30))
+
+    fun setPerfChartXStepSec(c: Context, stepSec: Int) {
+        val valid = chartXScaleForStep(stepSec).stepSec
+        prefs(c).edit().putInt(KEY_CHART_X_STEP_SEC, valid).apply()
     }
 
     fun setupWizardSkipped(c: Context): Boolean =

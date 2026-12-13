@@ -2,6 +2,7 @@ package com.haos.ctl
 
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -36,7 +37,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
     private lateinit var tvInfoSwap: TextView
     private lateinit var tvPhoneSwap: TextView
     private lateinit var cardPerfMonitor: View
-    private lateinit var tvPerfSampleCount: TextView
+    private lateinit var tvPerfPanelSub: TextView
     private lateinit var llChartBars: View
     private lateinit var llChartCpu: View
     private lateinit var llChartQemuMem: View
@@ -90,7 +91,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
         tvInfoSwap = view.findViewById(R.id.tvInfoSwap)
         tvPhoneSwap = view.findViewById(R.id.tvPhoneSwap)
         cardPerfMonitor = view.findViewById(R.id.cardPerfMonitor)
-        tvPerfSampleCount = view.findViewById(R.id.tvPerfSampleCount)
+        tvPerfPanelSub = view.findViewById(R.id.tvPerfPanelSub)
         llChartBars = view.findViewById(R.id.llChartBars)
         llChartCpu = view.findViewById(R.id.llChartCpu)
         llChartQemuMem = view.findViewById(R.id.llChartQemuMem)
@@ -325,78 +326,81 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
     }
 
     private fun renderPerfCharts(st: Status?) {
+        val ctx = context ?: return
+        val xScale = UiPrefs.perfChartXScale(ctx)
+        tvPerfPanelSub.text = "每 10 秒采样 · X 轴${xScale.shortLabel} · 可在「设置 → 外观」排序或调整间距。"
+
         val samples = PerfHistoryStore.snapshot()
-        tvPerfSampleCount.text = if (samples.isEmpty()) "等待采样" else "最近 ${samples.size} 点"
-
-        val grid = color(R.color.divider)
         val label = color(R.color.text_secondary)
-        val primary = color(R.color.primary)
-        val caution = color(R.color.caution)
-        val warn = color(R.color.warn)
-        val ok = color(R.color.ok)
 
-        chartCpu.setStyleColors(grid, label)
-        chartQemuMem.setStyleColors(grid, label)
-        chartHostMem.setStyleColors(grid, label)
+        // Vivid high-contrast curve colors tailored for dark chart canvas (#0F172A)
+        val skyBlue = Color.parseColor("#38BDF8")
+        val coralRed = Color.parseColor("#FB7185")
+        val emerald = Color.parseColor("#34D399")
+        val amber = Color.parseColor("#FBBF24")
 
         if (samples.isEmpty()) {
             tvChartCpuLegend.text = "—"
             tvChartQemuLegend.text = "—"
             tvChartHostLegend.text = "—"
-            chartCpu.setData(emptyList(), fixedMax = 100f, unit = "%")
-            chartQemuMem.setData(emptyList(), fixedMax = 2048f, unit = "MB")
-            chartHostMem.setData(emptyList(), fixedMax = 100f, unit = "%")
+            chartCpu.setData(emptyList(), emptyList(), xScale.windowSec, xScale.stepSec, unit = "%", hardCeiling = 100f)
+            chartQemuMem.setData(emptyList(), emptyList(), xScale.windowSec, xScale.stepSec, unit = "MB", hardCeiling = null)
+            chartHostMem.setData(emptyList(), emptyList(), xScale.windowSec, xScale.stepSec, unit = "%", hardCeiling = 100f)
             return
         }
 
-        // 1. QEMU CPU %
+        val ts = samples.map { it.atMs }
+        val last = samples.last()
+
+        // 1. QEMU CPU % (auto-zoomed Y-axis + real time X-axis + crisp vertices)
         val cpuVals = samples.map { it.cpuPct.toFloat() }
-        val cpuNow = samples.last().cpuPct
+        val cpuNow = last.cpuPct
         val cpuPeak = samples.maxOf { it.cpuPct }
-        val cpuCeiling = if (cpuPeak > 100) ((cpuPeak + 49) / 50 * 50).toFloat() else 100f
         tvChartCpuLegend.text = if (st?.qemuRunning == false) "已停止" else "当前 $cpuNow% · 峰值 $cpuPeak%"
         tvChartCpuLegend.setTextColor(if (st?.qemuRunning == false) label else higherIsWorse(cpuNow, 60, 85))
         chartCpu.setData(
-            series = listOf(PerfChartView.Series(cpuVals, primary, fillArea = true)),
-            fixedMax = cpuCeiling,
-            unit = "%"
+            timestamps = ts,
+            series = listOf(PerfChartView.Series(cpuVals, skyBlue, fillArea = true)),
+            windowSec = xScale.windowSec,
+            stepSec = xScale.stepSec,
+            unit = "%",
+            hardCeiling = if (cpuPeak > 100) null else 100f
         )
 
         // 2. QEMU RSS vs Swap (MB)
         val rssVals = samples.map { it.qemuRssMb.toFloat() }
         val qSwapVals = samples.map { it.qemuSwapMb.toFloat() }
-        val last = samples.last()
-        val memCeil = maxOf(
-            last.qemuMemMaxMb.toFloat(),
-            rssVals.maxOrNull() ?: 0f,
-            qSwapVals.maxOrNull() ?: 0f,
-            512f
-        )
         tvChartQemuLegend.text = if (st?.qemuRunning == false) {
             "已停止"
         } else {
             "蓝 常驻 ${last.qemuRssMb}M · 红 换出 ${last.qemuSwapMb}M"
         }
         chartQemuMem.setData(
+            timestamps = ts,
             series = listOf(
-                PerfChartView.Series(rssVals, primary, fillArea = true),
-                PerfChartView.Series(qSwapVals, warn, fillArea = false)
+                PerfChartView.Series(rssVals, skyBlue, fillArea = true),
+                PerfChartView.Series(qSwapVals, coralRed, fillArea = false)
             ),
-            fixedMax = memCeil,
-            unit = "MB"
+            windowSec = xScale.windowSec,
+            stepSec = xScale.stepSec,
+            unit = "MB",
+            hardCeiling = null
         )
 
         // 3. Host RAM % vs Swap %
         val hostMemVals = samples.map { it.hostMemUsedPct.toFloat() }
         val hostSwapVals = samples.map { it.hostSwapUsedPct.toFloat() }
-        tvChartHostLegend.text = "绿 内存 ${last.hostMemUsedPct}% · 橙 Swap ${last.hostSwapUsedPct}%"
+        tvChartHostLegend.text = "绿 内存 ${last.hostMemUsedPct}% · 黄 Swap ${last.hostSwapUsedPct}%"
         chartHostMem.setData(
+            timestamps = ts,
             series = listOf(
-                PerfChartView.Series(hostMemVals, ok, fillArea = true),
-                PerfChartView.Series(hostSwapVals, caution, fillArea = false)
+                PerfChartView.Series(hostMemVals, emerald, fillArea = true),
+                PerfChartView.Series(hostSwapVals, amber, fillArea = false)
             ),
-            fixedMax = 100f,
-            unit = "%"
+            windowSec = xScale.windowSec,
+            stepSec = xScale.stepSec,
+            unit = "%",
+            hardCeiling = 100f
         )
     }
 

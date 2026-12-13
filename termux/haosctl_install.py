@@ -20,6 +20,8 @@ import platform
 import re
 import shutil
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -58,6 +60,12 @@ CMDLINE_TEXT = (
 )
 
 DEFAULT_RELEASES_API = "https://api.github.com/repos/home-assistant/operating-system/releases?per_page=15"
+DEFAULT_LATEST_URL = "https://github.com/home-assistant/operating-system/releases/latest"
+FALLBACK_TERMUX_MIRRORS = (
+    "https://packages.termux.dev/apt/termux-main",
+    "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main",
+    "https://mirrors.ustc.edu.cn/termux/apt/termux-main",
+)
 REJECTED_IMAGE_PATTERNS = (
     "x86_64", "amd64", "x64", "haos_ova", "_ova-", ".ova",
     "rpi3", "rpi4", "rpi5", "yellow", "green", "odroid", "tinker", "khadas",
@@ -153,17 +161,163 @@ def read_arch():
 
 
 def recommend_memory_and_swap(mem_total_mb, mode):
-    """Recommend QEMU memory_mb and swap_mb according to PRD §3.2 S6_CONFIGURE."""
+    """Recommend QEMU memory_mb and swap_mb adaptively by host RAM and privilege mode."""
     is_root = (mode == "root")
     if mem_total_mb <= 0:
         return 2048, (2048 if is_root else 0)
     if mem_total_mb <= 3600:
         return 1536, (2048 if is_root else 0)
-    if mem_total_mb <= 5200:
+    if mem_total_mb <= 5400:
         return 2048, (2048 if is_root else 0)
-    if mem_total_mb >= 7000:
+    if mem_total_mb < 9000:
         return 2560, (2048 if is_root else 0)
-    return 2048, (2048 if is_root else 0)
+    return 3072, (2048 if is_root else 0)
+
+
+def recommend_tcg_accel(mem_total_mb):
+    """Adapt TCG translation-block cache size so 3-4 GB devices do not OOM on a 512 MB TB buffer."""
+    tb = 256 if (0 < mem_total_mb <= 4400) else 512
+    return f"tcg,thread=single,tb-size={tb}"
+
+
+def probe_supported_qemu_cpu(qemu_bin=None):
+    """Probe `qemu-system-aarch64 -cpu help` and choose the safest supported ARM64 CPU model."""
+    exe = qemu_bin or shutil.which("qemu-system-aarch64")
+    if not exe:
+        return "cortex-a76"
+    try:
+        r = subprocess.run([exe, "-cpu", "help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=8)
+        if r.returncode == 0:
+            txt = r.stdout.decode("utf-8", "ignore").lower()
+            for model in ("cortex-a76", "cortex-a72", "cortex-a57", "cortex-a53", "max"):
+                if re.search(rf"(?:^|\s){re.escape(model)}(?:\s|$)", txt):
+                    return model
+    except Exception:
+        pass
+    return "cortex-a76"
+
+
+def pick_free_loopback_port(preferred=4444, end=4460):
+    """Pick an unused 127.0.0.1 TCP port for QEMU HMP monitor to avoid conflicts with other apps."""
+    for port in range(preferred, end + 1):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            continue
+        finally:
+            try:
+                s.close()
+            except OSError:
+                pass
+    return preferred
+
+
+def find_edk2_firmware(prefix):
+    """Locate aarch64 UEFI code/vars firmware across varying Termux / QEMU package layouts."""
+    search_dirs = (
+        os.path.join(prefix, "share", "qemu"),
+        os.path.join(prefix, "share", "AAVMF"),
+        os.path.join(prefix, "share", "edk2", "aarch64"),
+    )
+    code_names = ("edk2-aarch64-code.fd", "QEMU_EFI.fd", "AAVMF_CODE.fd", "QEMU_EFI-pflash.raw")
+    vars_names = ("edk2-aarch64-vars.fd", "AAVMF_VARS.fd", "vars-template-pflash.raw")
+    found_code = None
+    found_vars = None
+    for d in search_dirs:
+        if not os.path.isdir(d):
+            continue
+        if not found_code:
+            for nm in code_names:
+                cand = os.path.join(d, nm)
+                if os.path.isfile(cand):
+                    found_code = cand
+                    break
+        if not found_vars:
+            for nm in vars_names:
+                cand = os.path.join(d, nm)
+                if os.path.isfile(cand):
+                    found_vars = cand
+                    break
+    return found_code, found_vars
+
+
+def detect_efi_partition_offset(raw_img_path):
+    """Parse GPT partition table in pure Python to find the EFI System Partition byte offset.
+
+    Falls back to standard HAOS offset 1048576 (LBA 2048 * 512) if GPT is absent or non-standard.
+    """
+    ESP_GUID = bytes.fromhex("28732ac11ff8d211ba4b00a0c93ec93b")
+    try:
+        with open(raw_img_path, "rb") as f:
+            f.seek(512)
+            hdr = f.read(92)
+            if len(hdr) < 92 or hdr[:8] != b"EFI PART":
+                return 1048576
+            part_lba = struct.unpack("<Q", hdr[72:80])[0]
+            num_entries = struct.unpack("<I", hdr[80:84])[0]
+            entry_size = struct.unpack("<I", hdr[84:88])[0]
+            if entry_size < 128 or num_entries <= 0 or num_entries > 128:
+                return 1048576
+            f.seek(part_lba * 512)
+            first_valid = None
+            for _ in range(num_entries):
+                ent = f.read(entry_size)
+                if len(ent) < 128:
+                    break
+                type_guid = ent[:16]
+                if type_guid == b"\x00" * 16:
+                    continue
+                first_lba = struct.unpack("<Q", ent[32:40])[0]
+                if first_lba <= 0:
+                    continue
+                if first_valid is None:
+                    first_valid = first_lba * 512
+                if type_guid == ESP_GUID:
+                    return first_lba * 512
+            if first_valid:
+                return first_valid
+    except OSError:
+        pass
+    return 1048576
+
+
+def parse_release_tag_from_url(url):
+    """Extract version tag from a GitHub /releases/tag/<ver> redirect URL."""
+    m = re.search(r"/releases/tag/([^/?#]+)", url or "")
+    return m.group(1).strip() if m else ""
+
+
+def fix_termux_ownership(paths, extra_dirs=()):
+    """When running as root (uid=0), restore Termux UID/GID on files we touched so Termux pkg/apt/sshd never break."""
+    if os.geteuid() != 0:
+        return
+    try:
+        st_home = os.stat(paths["home"])
+        uid, gid = st_home.st_uid, st_home.st_gid
+        if uid == 0:
+            return
+    except OSError:
+        return
+    targets = [paths["h"]] + list(extra_dirs)
+    for root_dir in targets:
+        if not root_dir or not os.path.exists(root_dir):
+            continue
+        try:
+            os.chown(root_dir, uid, gid)
+        except OSError:
+            pass
+        if os.path.isdir(root_dir):
+            for dp, dns, fns in os.walk(root_dir):
+                for name in dns + fns:
+                    fp = os.path.join(dp, name)
+                    try:
+                        if not os.path.islink(fp):
+                            os.chown(fp, uid, gid)
+                    except OSError:
+                        pass
 
 
 def sha256_file(path):
@@ -666,8 +820,15 @@ class InstallRunner:
             except json.JSONDecodeError:
                 pass
         ts = time.strftime("%Y%m%d_%H%M%S")
+        backup_targets = []
+        existing_img = resolve_existing_image(self.paths)
+        if existing_img:
+            backup_targets.append(existing_img)
         for key in ("img", "efi_vars", "cfg_json"):
             src = self.paths[key]
+            if src not in backup_targets:
+                backup_targets.append(src)
+        for src in backup_targets:
             if os.path.isfile(src):
                 dst = f"{src}.bak.{ts}"
                 self.log(f"备份旧文件: {src} -> {dst}")
@@ -702,9 +863,9 @@ class InstallRunner:
                     return False, f"{bin_chk} link error: {r.stderr.decode('utf-8', 'ignore').strip()[:120]}"
             except Exception as e:
                 return False, str(e)
-        edk2 = os.path.join(self.paths["prefix"], "share", "qemu", "edk2-aarch64-code.fd")
-        if not os.path.isfile(edk2):
-            return False, f"missing {edk2}"
+        edk2, _ = find_edk2_firmware(self.paths["prefix"])
+        if not edk2:
+            return False, f"missing UEFI firmware (edk2-aarch64-code.fd) under {self.paths['prefix']}/share"
         return True, "ok"
 
     def s2_packages(self):
@@ -724,19 +885,33 @@ class InstallRunner:
 
         env = {"DEBIAN_FRONTEND": "noninteractive"}
         dpkg_opts = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
+        sources_list = os.path.join(self.paths["prefix"], "etc", "apt", "sources.list")
 
-        # Optional Termux apt mirror switch when --mirror points to an apt repo (e.g. mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main)
-        mirror = (self.state.get("options", {}).get("mirror") or "").strip()
-        if mirror and ("termux" in mirror.lower() or "/apt/" in mirror.lower()):
-            sources_list = os.path.join(self.paths["prefix"], "etc", "apt", "sources.list")
-            if os.path.isfile(sources_list):
-                bak = sources_list + ".haos.bak"
-                if not os.path.isfile(bak):
+        def switch_apt_mirror(repo_url):
+            if not os.path.isfile(sources_list):
+                return False
+            bak = sources_list + ".haos.bak"
+            if not os.path.isfile(bak):
+                try:
                     shutil.copyfile(sources_list, bak)
-                mirror_clean = mirror.rstrip("/")
-                with open(sources_list, "w", encoding="utf-8") as sf:
-                    sf.write(f"deb {mirror_clean} stable main\n")
-                self.log(f"已切换 Termux APT 镜像源: {mirror_clean}")
+                except OSError:
+                    pass
+            clean = repo_url.rstrip("/")
+            with open(sources_list, "w", encoding="utf-8") as sf:
+                sf.write(f"deb {clean} stable main\n")
+            self.log(f"已切换 Termux APT 镜像源: {clean}")
+            return True
+
+        # Auto-heal previously interrupted dpkg / apt state on untested devices
+        if shutil.which("dpkg"):
+            self.run_cmd_logged(["dpkg", "--configure", "-a"], env=env, timeout=120, check=False)
+        self.run_cmd_logged(["apt-get", "-f", "install", "-y"] + dpkg_opts, env=env, timeout=180, check=False)
+
+        # Optional Termux apt mirror switch when --mirror points to an apt repo
+        mirror = (self.state.get("options", {}).get("mirror") or "").strip()
+        user_set_apt_mirror = False
+        if mirror and ("termux" in mirror.lower() or "/apt/" in mirror.lower()):
+            user_set_apt_mirror = switch_apt_mirror(mirror)
 
         def run_apt_retry(label, cmd, timeout_sec):
             last_err = None
@@ -754,11 +929,47 @@ class InstallRunner:
             raise InstallError(f"{label} 重试 3 次均失败：{last_err}")
 
         self.set_stage("S2_PACKAGES", "running", 25, "更新软件源索引 (apt-get update)…")
-        run_apt_retry("apt-get update", ["apt-get", "update", "-y"], 180)
+        try:
+            run_apt_retry("apt-get update", ["apt-get", "update", "-y"], 180)
+        except InstallError as first_err:
+            if user_set_apt_mirror:
+                raise
+            # Automatic APT mirror failover across global & CN mirrors when default CDN is unreachable
+            curl = shutil.which("curl")
+            switched = False
+            for cand in FALLBACK_TERMUX_MIRRORS:
+                self.log(f"默认软件源不可达，探测备用源: {cand}")
+                reachable = True
+                if curl:
+                    r_probe = subprocess.run(
+                        [curl, "-fsI", "--connect-timeout", "6", "--max-time", "10", f"{cand}/dists/stable/Release"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+                    reachable = (r_probe.returncode == 0)
+                if reachable and switch_apt_mirror(cand):
+                    try:
+                        run_apt_retry("apt-get update (备用源)", ["apt-get", "update", "-y"], 180)
+                        switched = True
+                        break
+                    except InstallError:
+                        continue
+            if not switched:
+                raise first_err
+
         self.set_stage("S2_PACKAGES", "running", 45, "升级基础库 (openssl / curl)…")
         run_apt_retry("apt-get upgrade", ["apt-get", "upgrade", "-y"] + dpkg_opts, 300)
         self.set_stage("S2_PACKAGES", "running", 65, "安装 QEMU / mtools / tmux / clang 等核心依赖…")
         run_apt_retry("apt-get install", ["apt-get", "install", "-y"] + dpkg_opts + REQUIRED_PACKAGES, 600)
+
+        # Preserve Termux UID/GID on apt state dirs when installed via root so Termux `pkg` stays healthy
+        fix_termux_ownership(
+            self.paths,
+            extra_dirs=(
+                os.path.join(self.paths["prefix"], "var", "lib", "apt"),
+                os.path.join(self.paths["prefix"], "var", "cache", "apt"),
+                os.path.join(self.paths["prefix"], "var", "lib", "dpkg"),
+            ),
+        )
 
         ok, reason = self._packages_ready()
         if not ok:
@@ -833,16 +1044,47 @@ class InstallRunner:
         api_url = os.environ.get("HAOSCTL_RELEASES_API", DEFAULT_RELEASES_API)
         self.log(f"查询 HAOS GitHub Releases: {api_url}")
         req = urllib.request.Request(api_url, headers={"User-Agent": "haosctl-installer/3.1"})
+        api_err = None
         try:
             with urllib.request.urlopen(req, timeout=20) as resp:
                 releases = json.loads(resp.read().decode("utf-8"))
+            asset = select_haos_asset_from_releases(releases)
+            if asset and asset.get("url"):
+                asset["url"] = apply_mirror_url(asset["url"], mirror)
+                return asset
         except Exception as e:
-            raise InstallError(f"无法获取 HAOS 最新版本列表（可改用 --image-url 或本地镜像导入）：{e}")
-        asset = select_haos_asset_from_releases(releases)
-        if not asset or not asset.get("url"):
-            raise InstallError("未在最近 HAOS 正式版中找到 generic-aarch64 镜像，请通过 --image-url 手动指定")
-        asset["url"] = apply_mirror_url(asset["url"], mirror)
-        return asset
+            api_err = e
+            self.log(f"[WARN] GitHub Releases API 查询失败，尝试 releases/latest 重定向降级: {e}")
+
+        # Fallback: bypass GitHub API 60/hr rate limit via releases/latest redirect (respects --mirror)
+        curl = shutil.which("curl")
+        if curl:
+            probe_url = apply_mirror_url(DEFAULT_LATEST_URL, mirror)
+            try:
+                r = subprocess.run(
+                    [curl, "-fsIL", "--connect-timeout", "15", "--max-time", "25", "-o", os.devnull, "-w", "%{url_effective}", probe_url],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
+                )
+                eff = r.stdout.decode("utf-8", "ignore").strip()
+                tag = parse_release_tag_from_url(eff)
+                if tag:
+                    for ext in (".qcow2.xz", ".img.xz"):
+                        fname = f"haos_generic-aarch64-{tag}{ext}"
+                        raw_dl = f"https://github.com/home-assistant/operating-system/releases/download/{tag}/{fname}"
+                        cand_url = apply_mirror_url(raw_dl, mirror)
+                        chk = subprocess.run(
+                            [curl, "-fsIL", "--connect-timeout", "12", "--max-time", "20", cand_url],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25,
+                        )
+                        if chk.returncode == 0:
+                            self.log(f"重定向降级解析成功：{fname} ({tag})")
+                            return {"tag": tag, "name": fname, "size": 0, "url": cand_url}
+            except Exception as e2:
+                self.log(f"[WARN] releases/latest 重定向降级失败: {e2}")
+
+        if api_err:
+            raise InstallError(f"无法获取 HAOS 最新版本列表（可配置加速镜像源、手动直链或本地镜像导入）：{api_err}")
+        raise InstallError("未在最近 HAOS 正式版中找到 generic-aarch64 镜像，请通过 --image-url 手动指定")
 
     def _download_with_resume(self, url, dst_path, expected_size=0):
         part_path = dst_path + ".part"
@@ -869,7 +1111,13 @@ class InstallRunner:
         self.state["bytes_done"] = os.path.getsize(part_path) if os.path.isfile(part_path) else 0
         self.save()
 
-        cmd = [curl, "-fL", "-C", "-", "--retry", "5", "--retry-delay", "2", "--connect-timeout", "20", "-o", part_path, url]
+        cmd = [
+            curl, "-fL", "-C", "-",
+            "--retry", "5", "--retry-delay", "2",
+            "--connect-timeout", "20",
+            "--speed-limit", "10240", "--speed-time", "30",
+            "-o", part_path, url,
+        ]
         self.log(f"下载镜像 (支持断点续传): {url} -> {part_path}")
         p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
         try:
@@ -984,6 +1232,7 @@ class InstallRunner:
 
         self.set_stage("S5_PREPARE_IMAGE", "running", 10, "检查源镜像并准备解压/转换…")
         tmp_unpacked = None
+        created_unpacked = None
         img_tmp = self.paths["img"] + ".tmp"
         efi_code_tmp = self.paths["efi_code"] + ".tmp"
         efi_vars_tmp = self.paths["efi_vars"] + ".tmp"
@@ -1008,14 +1257,20 @@ class InstallRunner:
                             raise InstallError(f"xz 解压失败 (rc={rc}): {err}")
                     os.replace(tmp_unpacked, unpacked)
                     tmp_unpacked = None
+                    created_unpacked = unpacked
                 work_src = unpacked
 
             self.set_stage("S5_PREPARE_IMAGE", "running", 50, "正在转换稀疏 raw 镜像 (qemu-img convert -O raw -S 4k)…")
             self.run_cmd_logged(["qemu-img", "convert", "-O", "raw", "-S", "4k", work_src, img_tmp], timeout=600)
 
-            # Verify FAT boot partition & aarch64 EFI binary (rejects misnamed x86_64 images!)
+            # Auto-detect GPT EFI partition byte offset (handles future HAOS partition layout shifts)
             self.set_stage("S5_PREPARE_IMAGE", "running", 70, "校验 aarch64 引导分区与 UEFI 固件…")
-            rc_dir, out_dir = self.run_cmd_logged(["mdir", "-i", f"{img_tmp}@@1048576", "::/EFI/BOOT"], timeout=20, check=False)
+            efi_offset = detect_efi_partition_offset(img_tmp)
+            self.log(f"检测到 EFI 引导分区偏移：{efi_offset} 字节")
+            rc_dir, out_dir = self.run_cmd_logged(["mdir", "-i", f"{img_tmp}@@{efi_offset}", "::/EFI/BOOT"], timeout=20, check=False)
+            if rc_dir != 0 and efi_offset != 1048576:
+                efi_offset = 1048576
+                rc_dir, out_dir = self.run_cmd_logged(["mdir", "-i", f"{img_tmp}@@{efi_offset}", "::/EFI/BOOT"], timeout=20, check=False)
             if rc_dir != 0:
                 raise InstallError("镜像缺少标准 HAOS FAT 引导分区（::/EFI/BOOT），请确认镜像正确")
             low_dir = out_dir.lower()
@@ -1024,16 +1279,21 @@ class InstallRunner:
             if "bootaa64" not in low_dir:
                 raise InstallError("未在引导分区检测到 bootaa64.efi，不是有效的 HAOS aarch64 镜像")
 
-            # Prepare UEFI firmware
-            edk2_code = os.path.join(self.paths["prefix"], "share", "qemu", "edk2-aarch64-code.fd")
-            edk2_vars = os.path.join(self.paths["prefix"], "share", "qemu", "edk2-aarch64-vars.fd")
-            if not os.path.isfile(edk2_code):
-                raise InstallError(f"缺少 UEFI 固件：{edk2_code}")
+            # Prepare UEFI firmware (auto-locate across Termux QEMU variants & pad pflash to exact 64 MiB)
+            edk2_code, edk2_vars = find_edk2_firmware(self.paths["prefix"])
+            if not edk2_code:
+                raise InstallError(f"缺少 UEFI 固件 (edk2-aarch64-code.fd / QEMU_EFI.fd)：请检查 {self.paths['prefix']}/share/qemu")
             shutil.copyfile(edk2_code, efi_code_tmp)
+            if os.path.getsize(efi_code_tmp) < 64 * 1024 * 1024:
+                with open(efi_code_tmp, "r+b") as cf_pad:
+                    cf_pad.truncate(64 * 1024 * 1024)
             os.replace(efi_code_tmp, self.paths["efi_code"])
             if not (os.path.isfile(self.paths["efi_vars"]) and os.path.getsize(self.paths["efi_vars"]) == 64 * 1024 * 1024):
-                if os.path.isfile(edk2_vars):
+                if edk2_vars and os.path.isfile(edk2_vars):
                     shutil.copyfile(edk2_vars, efi_vars_tmp)
+                    if os.path.getsize(efi_vars_tmp) < 64 * 1024 * 1024:
+                        with open(efi_vars_tmp, "r+b") as vf_pad:
+                            vf_pad.truncate(64 * 1024 * 1024)
                 else:
                     with open(efi_vars_tmp, "wb") as vf:
                         vf.truncate(64 * 1024 * 1024)
@@ -1044,31 +1304,41 @@ class InstallRunner:
             cmdline_orig = os.path.join(self.paths["h"], "cmdline.orig.txt")
             cmdline_new = os.path.join(self.paths["h"], "cmdline.txt")
             if not os.path.isfile(cmdline_orig):
-                self.run_cmd_logged(["mcopy", "-o", "-i", f"{img_tmp}@@1048576", "::/cmdline.txt", cmdline_orig], timeout=15)
+                self.run_cmd_logged(["mcopy", "-o", "-i", f"{img_tmp}@@{efi_offset}", "::/cmdline.txt", cmdline_orig], timeout=15, check=False)
             with open(cmdline_new, "w", encoding="utf-8") as cf:
                 cf.write(CMDLINE_TEXT + "\n")
-            self.run_cmd_logged(["mcopy", "-o", "-i", f"{img_tmp}@@1048576", cmdline_new, "::/cmdline.txt"], timeout=15)
+            self.run_cmd_logged(["mcopy", "-o", "-i", f"{img_tmp}@@{efi_offset}", cmdline_new, "::/cmdline.txt"], timeout=15)
 
-            # Reset grubenv A_TRY=0 via mtools asserting exact 1024 bytes
+            # Reset grubenv A_TRY=0 via mtools asserting exact 1024 bytes (warn-only if absent on future images)
             self.set_stage("S5_PREPARE_IMAGE", "running", 92, "通过 mtools 重置 grubenv A_TRY=0（校验 1024 字节）…")
             ge_tmp = os.path.join(self.paths["work"], "grubenv.install.tmp")
-            self.run_cmd_logged(["mcopy", "-o", "-i", f"{img_tmp}@@1048576", "::/EFI/BOOT/grubenv", ge_tmp], timeout=15)
-            raw_ge = open(ge_tmp, "rb").read()
-            if len(raw_ge) != 1024:
-                raise InstallError(f"grubenv 长度异常（{len(raw_ge)} != 1024 字节），拒绝写回")
-            patched_ge, n = re.subn(rb"A_TRY=\d", b"A_TRY=0", raw_ge)
-            if n == 1:
-                if len(patched_ge) != 1024:
-                    raise InstallError("重置 grubenv 后长度偏离 1024 字节")
-                with open(ge_tmp, "wb") as gf:
-                    gf.write(patched_ge)
-                self.run_cmd_logged(["mcopy", "-o", "-i", f"{img_tmp}@@1048576", ge_tmp, "::/EFI/BOOT/grubenv"], timeout=15)
-            try:
-                os.unlink(ge_tmp)
-            except OSError:
-                pass
+            rc_ge, _ = self.run_cmd_logged(["mcopy", "-o", "-i", f"{img_tmp}@@{efi_offset}", "::/EFI/BOOT/grubenv", ge_tmp], timeout=15, check=False)
+            if rc_ge == 0 and os.path.isfile(ge_tmp):
+                raw_ge = open(ge_tmp, "rb").read()
+                if len(raw_ge) != 1024:
+                    raise InstallError(f"grubenv 长度异常（{len(raw_ge)} != 1024 字节），拒绝写回")
+                patched_ge, n = re.subn(rb"A_TRY=\d", b"A_TRY=0", raw_ge)
+                if n == 1:
+                    if len(patched_ge) != 1024:
+                        raise InstallError("重置 grubenv 后长度偏离 1024 字节")
+                    with open(ge_tmp, "wb") as gf:
+                        gf.write(patched_ge)
+                    self.run_cmd_logged(["mcopy", "-o", "-i", f"{img_tmp}@@{efi_offset}", ge_tmp, "::/EFI/BOOT/grubenv"], timeout=15)
+                try:
+                    os.unlink(ge_tmp)
+                except OSError:
+                    pass
+            else:
+                self.log("[WARN] 未在 EFI 分区找到 grubenv，跳过 A_TRY 重置")
 
             os.replace(img_tmp, self.paths["img"])
+            # Clean up large intermediate unpacked .qcow2 (keep compact .xz archive for resume/reinstall)
+            if created_unpacked and os.path.isfile(created_unpacked) and created_unpacked != src:
+                try:
+                    os.unlink(created_unpacked)
+                    self.log(f"已清理中间解压镜像以释放存储空间：{os.path.basename(created_unpacked)}")
+                except OSError:
+                    pass
             self.set_stage("S5_PREPARE_IMAGE", "done", 100, "haos.img、UEFI 固件、cmdline.txt 与 grubenv 准备完成")
         finally:
             for p in (tmp_unpacked, img_tmp, efi_code_tmp, efi_vars_tmp):
@@ -1105,15 +1375,26 @@ class InstallRunner:
                 keep_existing = True
 
         if not keep_existing:
+            created_fresh_cfg = False
             if not os.path.isfile(self.paths["cfg_json"]):
                 self.run_cmd_logged([sys.executable, self.paths["cfg_py"], "init"],
                                     env={"HOME": self.paths["home"], "HAOSCTL_CONFIG": self.paths["cfg_json"]})
+                created_fresh_cfg = True
             with open(self.paths["cfg_json"], "r", encoding="utf-8") as f:
                 cfg = json.load(f)
-            cfg["image"] = self.paths["img"]
-            cfg["serial_log"] = os.path.join(self.paths["h"], "serial.log")
+            active_img = resolve_existing_image(self.paths) or self.paths["img"]
+            cfg["image"] = active_img
+            if not cfg.get("serial_log"):
+                cfg["serial_log"] = os.path.join(self.paths["h"], "serial.log")
             cfg["memory_mb"] = max(256, min(8192, int(want_mem)))
             cfg["swap_mb"] = max(0, min(8192, int(want_swap)))
+            # On fresh config creation, adapt QEMU CPU model, TCG TB-cache size, and loopback monitor port to device
+            if created_fresh_cfg:
+                cfg["cpu"] = probe_supported_qemu_cpu()
+                cfg["accel"] = recommend_tcg_accel(mem_total)
+                mon_port = pick_free_loopback_port(4444, 4460)
+                cfg["monitor"] = f"tcp:127.0.0.1:{mon_port}"
+                self.log(f"设备自适应参数：cpu={cfg['cpu']}, accel={cfg['accel']}, monitor={cfg['monitor']}")
             cfg_bytes = json.dumps(cfg, indent=2, ensure_ascii=False).encode("utf-8")
             p = subprocess.run(
                 [sys.executable, self.paths["cfg_py"], "set"],
@@ -1124,6 +1405,13 @@ class InstallRunner:
             if p.returncode != 0:
                 raise InstallError("写入 app.config.json 失败: " + p.stderr.decode("utf-8", "replace"))
 
+        # Ensure OpenSSH host keys exist so start_sshd works cleanly on brand-new Termux installs
+        ssh_dir = os.path.join(self.paths["prefix"], "etc", "ssh")
+        if shutil.which("ssh-keygen") and os.path.isdir(ssh_dir):
+            has_host_key = any(fn.startswith("ssh_host_") and fn.endswith("_key") for fn in os.listdir(ssh_dir))
+            if not has_host_key:
+                self.run_cmd_logged(["ssh-keygen", "-A"], timeout=30, check=False)
+
         if mode == "root":
             if want_swap > 0:
                 self.set_stage("S6_CONFIGURE", "running", 55, "Root 模式：启用 Swap…")
@@ -1131,6 +1419,7 @@ class InstallRunner:
             if read_android_sdk() >= 31:
                 self.set_stage("S6_CONFIGURE", "running", 75, "Root 模式：解除 Android 12+ 幽灵进程限制…")
                 self.run_cmd_logged(["bash", self.paths["haosctl"], "phantom", "disable"], timeout=20, check=False)
+            fix_termux_ownership(self.paths)
 
         self.set_stage("S6_CONFIGURE", "running", 90, "运行 haosctl doctor 自检…")
         _, doc_out = self.run_cmd_logged(["bash", self.paths["haosctl"], "doctor"], timeout=45, check=False)
@@ -1444,10 +1733,10 @@ def cmd_start(paths, args):
         sys.stderr.write("haosctl install: --swap-mb 必须在 0-8192 之间\n")
         return 2
 
-    # Enforce existing image safety guard BEFORE launching background worker
-    if os.path.isfile(paths["img"]) and not args.existing_policy and not args.resume:
+    # Enforce existing image safety guard BEFORE launching background worker (covers legacy haos_fresh.img too)
+    if resolve_existing_image(paths) and not args.existing_policy and not args.resume:
         sys.stderr.write(
-            "haosctl install: 检测到已有 haos.img，禁止静默覆盖。"
+            "haosctl install: 检测到已有 HAOS 镜像，禁止静默覆盖。"
             "请指定 --existing-policy takeover | scripts_only | backup_reinstall\n"
         )
         return 2
