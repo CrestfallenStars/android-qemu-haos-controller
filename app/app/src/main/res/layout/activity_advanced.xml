@@ -31,7 +31,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:text="高级与诊断工具" />
+            android:text="高级设置" />
     </LinearLayout>
 
     <View
@@ -58,13 +58,13 @@
                 android:background="@drawable/bg_card">
 
                 <TextView style="@style/CardTitle" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:text="环境自检 (doctor)" />
+                    android:layout_height="wrap_content" android:text="环境自检" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="逐项校验 root、Termux 工具链、固件、镜像、端口、swap 与磁盘余量。"
+                    android:text="检查 root、Termux 工具、QEMU、镜像、端口、swap 等，输出逐项 OK/FAIL，用于排查环境问题。"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
@@ -100,14 +100,15 @@
                 android:background="@drawable/bg_card">
 
                 <TextView style="@style/CardTitle" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:text="网络与 DNS 诊断" />
+                    android:layout_height="wrap_content" android:text="网络与解析诊断" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="快速模式只读宿主日志并探测手机 DNS 上游；深入模式通过串口读取 Supervisor DNS 与容器内解析状态（与其它串口任务自动互斥）。"
+                    android:text="排查访问不到域名、内部名称（homeassistant / supervisor / add-on）解析失败、DNS 超时、反向解析噪声，以及自定义集成报错。\n\n快速诊断：只读宿主串口日志与端口，并探测手机 DNS 上游，不影响运行。\n深入诊断：额外通过 guest 串口读取 Supervisor DNS 配置（ha dns info / dns.json / coredns.json）并在 homeassistant 容器内测试解析（与其它串口任务自动互斥）；串口被占用时会失败，但不影响 HA。"
                     android:textSize="12sp"
+                    android:lineSpacingExtra="2dp"
                     android:textColor="@color/text_secondary" />
 
                 <LinearLayout
@@ -190,8 +191,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="将本应用排除在系统后台省电限制之外，降低锁屏后后台服务被杀的概率。"
+                    android:text="把本应用排除在系统省电清理之外（同时建议手动将 Termux 加入白名单），减少后台被系统杀掉导致 QEMU 中断。可能需要系统弹窗确认。"
                     android:textSize="12sp"
+                    android:lineSpacingExtra="2dp"
                     android:textColor="@color/text_secondary" />
 
                 <com.google.android.material.button.MaterialButton
@@ -200,7 +202,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="申请电池优化白名单" />
+                    android:text="打开电池优化设置" />
 
                 <TextView
                     android:id="@+id/tvBatteryResult"
@@ -255,6 +257,15 @@
                     android:layout_height="wrap_content" android:text="虚拟磁盘" />
 
                 <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="raw 稀疏镜像；QEMU 已启用 discard=unmap。guest fstrim 可在线回收；若实际占用不降，说明空闲块本来就是稀疏空洞，需先删除 guest 数据。"
+                    android:textSize="12sp"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/text_secondary" />
+
+                <TextView
                     android:id="@+id/tvDiskInfo"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -287,7 +298,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginStart="10dp"
-                        android:text="在线 fstrim 回收" />
+                        android:text="回收未使用空间" />
                 </LinearLayout>
 
                 <TextView
@@ -311,13 +322,30 @@
                 android:background="@drawable/bg_card">
 
                 <TextView style="@style/CardTitle" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:text="QEMU Monitor (HMP)" />
+                    android:layout_height="wrap_content" android:text="QEMU monitor（HMP）" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="直接向 QEMU 发送监控命令。info/help/hostfwd_add 可直接执行；system_reset/quit/stop/hostfwd_remove 会二次确认。"
+                    android:textSize="12sp"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/text_secondary" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="常用命令（选择后填入下方输入框，不会立即执行）"
+                    android:textSize="11.5sp"
+                    android:textColor="@color/text_secondary" />
 
                 <Spinner
                     android:id="@+id/spCommonCmd"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp" />
+                    android:layout_marginTop="4dp" />
 
                 <EditText
                     android:id="@+id/etCmd"
@@ -362,14 +390,24 @@
                 android:background="@drawable/bg_card">
 
                 <TextView style="@style/CardTitle" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:text="mDNS 服务表（原始编辑）" />
+                    android:layout_height="wrap_content" android:text="mDNS 服务表（高级）" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="通过 haosctl mdns set 先校验再原子替换并重载；校验不通过不会改动线上服务表。"
+                    android:text="直接编辑 hk_mdns.services.txt。一般用户不需要手动改，优先用服务页的自动探测。通过 haosctl mdns set 先校验再原子替换并重载；校验失败不会改动线上服务。"
                     android:textSize="12sp"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/text_secondary" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="HomeKit：type|instance|port|md|id|c#|s#|ff|ci|sf|sh\n通用：type|instance|port|txt"
+                    android:fontFamily="monospace"
+                    android:textSize="11sp"
                     android:textColor="@color/text_secondary" />
 
                 <EditText
@@ -396,7 +434,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="重新载入" />
+                        android:text="重新载入服务表" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnReloadMdns"
@@ -414,7 +452,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="校验保存并重载 mDNS" />
+                    android:text="保存并重载 mDNS" />
 
                 <TextView
                     android:id="@+id/tvEditorMsg"

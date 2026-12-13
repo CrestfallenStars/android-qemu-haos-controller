@@ -480,7 +480,7 @@ class LogsFragment : Fragment() {
         svLog.scrollTo(0, 0)
         programmaticScroll = false
         setJumpButtonShown(false, animate = true)
-        tvLogInfo.text = "已清空本地视图 · 0 字符 · $lastAt"
+        tvLogInfo.text = "已清屏 · 0 字符 · $lastAt"
     }
 
     /** Reset to a fresh baseline and load immediately (even when auto-refresh is enabled). */
@@ -717,7 +717,7 @@ class LogsFragment : Fragment() {
     ) {
         if (lastAt.isEmpty()) return
         if (logBuf.clearedView && logBuf.isEmpty) {
-            tvLogInfo.text = "已清空本地视图 · 0 字符 · $lastAt"
+            tvLogInfo.text = "已清屏 · 0 字符 · $lastAt"
             return
         }
         val sb = StringBuilder(sourceLabel)
@@ -736,8 +736,8 @@ class LogsFragment : Fragment() {
             .setMessage(
                 "日志采用字节偏移增量读取：初始行数决定首次/重载基线，之后仅拉取新增字节。\n\n" +
                     "• 展开「日志设置」可切换串口/mDNS 日志、初始行数与自动刷新周期；\n" +
-                    "• 点击「清空」仅清空 App 当前展示视图并保留偏移，绝不改动宿主机原始日志文件；\n" +
-                    "• 上滑自动暂停跟随，刷新时稳定保持当前阅读位置；滚回底部或点击右下角图标回到最新；\n" +
+                    "• 点击「清屏」仅清空 App 当前展示视图并保留偏移，绝不改动宿主机原始日志文件；\n" +
+                    "• 上滑自动暂停跟随，刷新时稳定保持当前阅读位置；滚回底部或点击底部居中图标回到最新；\n" +
                     "• 点击日志面板右上角图标可平滑切换全屏阅读；\n" +
                     "• 语法着色在后台线程执行，仅高亮最近 8 万字符以保持流畅。"
             )

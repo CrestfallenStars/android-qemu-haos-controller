@@ -35,18 +35,21 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 
 /**
- * 4-step visual one-click setup & repair wizard backed by contract v3.1:
- * - Step 1: Environment preflight, Termux/Non-Root guidance, existing haos.img protection policy
- * - Step 2: Online/local HAOS image source & recommended parameters (collapsible advanced)
- * - Step 3: Live S1–S6 progress dashboard, download throughput, collapsible highlighted logs,
- *           foreground notification keep-alive & resume-on-failure
- * - Step 4: First-boot milestone watch (`boot.stage`), TCG time expectations, open HA / main shell
+ * 5-step visual one-click setup & repair wizard backed by contract v3.1:
+ * - Step 1 (STEP_MODE): Passive launch-mode self-detection (Root vs Non-Root), pros/cons,
+ *                       strict single-mode authorization wait, and broken-permission recovery
+ * - Step 2 (STEP_PREFLIGHT): Environment preflight & existing haos.img protection policy
+ * - Step 3 (STEP_IMAGE): Online/local HAOS image source & recommended parameters
+ * - Step 4 (STEP_DEPLOY): Live S1–S6 progress dashboard, download throughput, collapsible logs
+ * - Step 5 (STEP_BOOT): First-boot milestone watch (`boot.stage`), open HA / main shell
  */
 class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
     private val handler = Handler(Looper.getMainLooper())
-    private var currentStep = 1
+    private var currentStep = STEP_MODE
     private var fromSettings = false
+    private var brokenModeWire: String? = null
+    private var brokenReasonText: String? = null
 
     // Stepper & top chrome
     private lateinit var btnSkip: MaterialButton
@@ -54,7 +57,28 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     private lateinit var stepLabels: List<TextView>
     private lateinit var stepContainers: List<View>
 
-    // Step 1 views
+    // Step 1 (Mode Selection) views
+    private lateinit var cardAuthBroken: View
+    private lateinit var tvAuthBrokenReason: TextView
+    private lateinit var tvModeDeviceInfo: TextView
+    private lateinit var cardModeRoot: View
+    private lateinit var rbModeRoot: RadioButton
+    private lateinit var tvRootAvailBadge: TextView
+    private lateinit var tvRootDetectDetail: TextView
+    private lateinit var cardModeNonRoot: View
+    private lateinit var rbModeNonRoot: RadioButton
+    private lateinit var tvNonRootAvailBadge: TextView
+    private lateinit var tvNonRootDetectDetail: TextView
+    private lateinit var cardModeTermuxMissing: View
+    private lateinit var cardModeNonRootGuide: View
+    private lateinit var tvModeNonRootChecklist: TextView
+    private lateinit var tvModeNonRootCmd: TextView
+    private lateinit var llModeAuthStatus: View
+    private lateinit var pbModeAuth: ProgressBar
+    private lateinit var tvModeAuthMsg: TextView
+    private lateinit var btnStepModeConfirm: MaterialButton
+
+    // Step 2 (Preflight) views
     private lateinit var tvModeBadge: TextView
     private lateinit var tvDeviceSummary: TextView
     private lateinit var tvCapsSummary: TextView
@@ -118,6 +142,11 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     private lateinit var btnEnterMain: MaterialButton
 
     // State
+    private var selectedLaunchMode: TransportMode = TransportMode.ROOT
+    private var lastModeProbe: SetupWizardLogic.ModeProbe? = null
+    private var modeAuthorizing = false
+    private var pendingContinueAfterTermuxPerm = false
+
     private var preflight: InstallPreflight? = null
     private var capabilities: CapabilitySet? = null
     private var selectedMemMb = 2048
@@ -168,7 +197,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
     private val pollBootRunnable = object : Runnable {
         override fun run() {
-            if (currentStep != 4 || isFinishing || isDestroyed) return
+            if (currentStep != STEP_BOOT || isFinishing || isDestroyed) return
             StatusStore.refresh()
             handler.postDelayed(this, BOOT_POLL_MS)
         }
@@ -180,6 +209,9 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
         fromSettings = intent?.getBooleanExtra(EXTRA_FROM_SETTINGS, false) == true
         val resumeRunning = intent?.getBooleanExtra(EXTRA_RESUME_RUNNING, false) == true
+        brokenModeWire = intent?.getStringExtra(EXTRA_BROKEN_MODE)
+        brokenReasonText = intent?.getStringExtra(EXTRA_BROKEN_REASON)
+        val requestedStep = intent?.getIntExtra(EXTRA_START_STEP, STEP_MODE) ?: STEP_MODE
 
         logPalette = LogHighlight.Palette(
             timestamp = ContextCompat.getColor(this, R.color.log_ts),
@@ -192,31 +224,40 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
         bindViews()
         bindListeners()
-        renderDeviceStaticInfo()
+        runPassiveModeProbe(initialSelection = true)
 
-        if (resumeRunning) {
-            goToStep(3)
-            startInstallPolling()
-        } else {
-            goToStep(1)
-            runPreflightCheck(autoBootstrapIfMissing = false)
+        when {
+            resumeRunning -> {
+                goToStep(STEP_DEPLOY)
+                startInstallPolling()
+            }
+            requestedStep == STEP_PREFLIGHT && brokenModeWire == null && RootShell.preferredMode() != null -> {
+                renderDeviceStaticInfo()
+                goToStep(STEP_PREFLIGHT)
+                runPreflightCheck(autoBootstrapIfMissing = false)
+            }
+            else -> {
+                goToStep(STEP_MODE)
+            }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_RESUME_RUNNING, false) && currentStep != 3) {
-            goToStep(3)
+        if (intent.getBooleanExtra(EXTRA_RESUME_RUNNING, false) && currentStep != STEP_DEPLOY) {
+            goToStep(STEP_DEPLOY)
         }
     }
 
     override fun onStart() {
         super.onStart()
         StatusStore.addListener(this)
-        if (currentStep == 3) {
+        if (currentStep == STEP_MODE && !modeAuthorizing) {
+            runPassiveModeProbe(initialSelection = false)
+        } else if (currentStep == STEP_DEPLOY) {
             startInstallPolling()
-        } else if (currentStep == 4) {
+        } else if (currentStep == STEP_BOOT) {
             startBootPolling()
         }
     }
@@ -239,9 +280,10 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
     override fun onThemeUpdated(palette: ThemePalette) {
         updateStepChrome()
+        lastModeProbe?.let { renderModeSelectionUi(it) }
         preflight?.let { renderPreflight(it) }
         lastInstallStatus?.let { renderInstallStatus(it) }
-        if (currentStep == 4) renderBootStage(lastStatus)
+        if (currentStep == STEP_BOOT) renderBootStage(lastStatus)
     }
 
     override fun onRequestPermissionsResult(
@@ -251,10 +293,27 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_TERMUX_PERM) {
-            RootShell.resetModeCache()
-            renderDeviceStaticInfo()
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                runPreflightCheck(autoBootstrapIfMissing = true)
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            runPassiveModeProbe(initialSelection = false)
+            if (currentStep == STEP_MODE) {
+                val shouldVerify = pendingContinueAfterTermuxPerm
+                pendingContinueAfterTermuxPerm = false
+                if (granted && shouldVerify) {
+                    verifyAndCommitNonRootMode()
+                } else if (!granted) {
+                    modeAuthorizing = false
+                    showModeAuthStatus(
+                        loading = false,
+                        isError = true,
+                        message = "未授予 Termux RUN_COMMAND 权限。请在系统弹窗点击允许（或到系统设置 → 应用权限中开启），或改选 Root 模式。"
+                    )
+                    updateModeConfirmCta()
+                }
+            } else {
+                renderDeviceStaticInfo()
+                if (granted) {
+                    runPreflightCheck(autoBootstrapIfMissing = true)
+                }
             }
         }
     }
@@ -263,12 +322,14 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         btnSkip = findViewById(R.id.btnSkip)
         pbWizardStep = findViewById(R.id.pbWizardStep)
         stepLabels = listOf(
+            findViewById(R.id.tvStep0Label),
             findViewById(R.id.tvStep1Label),
             findViewById(R.id.tvStep2Label),
             findViewById(R.id.tvStep3Label),
             findViewById(R.id.tvStep4Label)
         )
         stepContainers = listOf(
+            findViewById(R.id.stepModeContainer),
             findViewById(R.id.step1Container),
             findViewById(R.id.step2Container),
             findViewById(R.id.step3Container),
@@ -277,7 +338,36 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
         btnSkip.text = if (fromSettings) "关闭" else "跳过"
 
-        // Step 1
+        // Step 1 (Mode Selection)
+        cardAuthBroken = findViewById(R.id.cardAuthBroken)
+        tvAuthBrokenReason = findViewById(R.id.tvAuthBrokenReason)
+        tvModeDeviceInfo = findViewById(R.id.tvModeDeviceInfo)
+        cardModeRoot = findViewById(R.id.cardModeRoot)
+        rbModeRoot = findViewById(R.id.rbModeRoot)
+        tvRootAvailBadge = findViewById(R.id.tvRootAvailBadge)
+        tvRootDetectDetail = findViewById(R.id.tvRootDetectDetail)
+        cardModeNonRoot = findViewById(R.id.cardModeNonRoot)
+        rbModeNonRoot = findViewById(R.id.rbModeNonRoot)
+        tvNonRootAvailBadge = findViewById(R.id.tvNonRootAvailBadge)
+        tvNonRootDetectDetail = findViewById(R.id.tvNonRootDetectDetail)
+        cardModeTermuxMissing = findViewById(R.id.cardModeTermuxMissing)
+        cardModeNonRootGuide = findViewById(R.id.cardModeNonRootGuide)
+        tvModeNonRootChecklist = findViewById(R.id.tvModeNonRootChecklist)
+        tvModeNonRootCmd = findViewById(R.id.tvModeNonRootCmd)
+        llModeAuthStatus = findViewById(R.id.llModeAuthStatus)
+        pbModeAuth = findViewById(R.id.pbModeAuth)
+        tvModeAuthMsg = findViewById(R.id.tvModeAuthMsg)
+        btnStepModeConfirm = findViewById(R.id.btnStepModeConfirm)
+
+        tvModeNonRootCmd.text = TermuxBootstrap.NON_ROOT_SETUP_CMD
+        TypographyApplier.markMonospace(tvModeNonRootCmd)
+
+        if (!brokenReasonText.isNullOrBlank()) {
+            cardAuthBroken.visibility = View.VISIBLE
+            tvAuthBrokenReason.text = brokenReasonText
+        }
+
+        // Step 2 (Preflight)
         tvModeBadge = findViewById(R.id.tvModeBadge)
         tvDeviceSummary = findViewById(R.id.tvDeviceSummary)
         tvCapsSummary = findViewById(R.id.tvCapsSummary)
@@ -359,7 +449,45 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             finish()
         }
 
-        // Step 1
+        // Step 1 (Mode Selection)
+        findViewById<View>(R.id.btnModeRedetect).setOnClickListener {
+            if (!modeAuthorizing) {
+                llModeAuthStatus.visibility = View.GONE
+                runPassiveModeProbe(initialSelection = false)
+            }
+        }
+        cardModeRoot.setOnClickListener {
+            if (!modeAuthorizing) selectLaunchMode(TransportMode.ROOT)
+        }
+        cardModeNonRoot.setOnClickListener {
+            if (!modeAuthorizing) selectLaunchMode(TransportMode.TERMUX_NON_ROOT)
+        }
+        findViewById<View>(R.id.btnModeFdroid).setOnClickListener {
+            openUrl("https://f-droid.org/packages/com.termux/")
+        }
+        findViewById<View>(R.id.btnModeGithub).setOnClickListener {
+            openUrl("https://github.com/termux/termux-app/releases")
+        }
+        findViewById<View>(R.id.btnModeCopyCmd).setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("termux-setup", TermuxBootstrap.NON_ROOT_SETUP_CMD))
+            Toast.makeText(this, "已复制命令，请到 Termux 粘贴执行", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<View>(R.id.btnModeOpenTermux).setOnClickListener {
+            val launch = packageManager.getLaunchIntentForPackage(TermuxNonRootTransport.TERMUX_PKG)
+            if (launch != null) {
+                startActivity(launch)
+            } else {
+                Toast.makeText(this, "未安装 Termux", Toast.LENGTH_SHORT).show()
+            }
+        }
+        btnStepModeConfirm.setOnClickListener { confirmAndAuthorizeSelectedMode() }
+
+        // Step 2 (Preflight)
+        findViewById<View>(R.id.btnSwitchMode).setOnClickListener {
+            runPassiveModeProbe(initialSelection = false)
+            goToStep(STEP_MODE)
+        }
         findViewById<View>(R.id.btnDownloadFdroid).setOnClickListener {
             openUrl("https://f-droid.org/packages/com.termux/")
         }
@@ -396,7 +524,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         rgExistingPolicy.setOnCheckedChangeListener { _, _ -> updateStep1Cta() }
         btnStep1Next.setOnClickListener {
             prepareStep2Ui()
-            goToStep(2)
+            goToStep(STEP_IMAGE)
         }
 
         // Step 2
@@ -438,13 +566,13 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 .setNegativeButton("取消", null)
                 .show()
         }
-        findViewById<View>(R.id.btnStep2Back).setOnClickListener { goToStep(1) }
+        findViewById<View>(R.id.btnStep2Back).setOnClickListener { goToStep(STEP_PREFLIGHT) }
         findViewById<View>(R.id.btnStep2Start).setOnClickListener { startDeployment(resume = false) }
 
-        // Step 3
+        // Step 4 (Deploy)
         findViewById<View>(R.id.rowInstallLogHeader).setOnClickListener { toggleInstallLog() }
         btnInstallCancel.setOnClickListener { confirmCancelInstall() }
-        btnStep3Back.setOnClickListener { goToStep(2) }
+        btnStep3Back.setOnClickListener { goToStep(STEP_IMAGE) }
         btnInstallResume.setOnClickListener { startDeployment(resume = true) }
         btnStep3Next.setOnClickListener {
             val policy = selectedExistingPolicy()
@@ -465,14 +593,14 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     // ---------------- Navigation & Stepper ----------------
 
     private fun goToStep(step: Int) {
-        currentStep = step.coerceIn(1, 4)
+        currentStep = step.coerceIn(STEP_MODE, STEP_BOOT)
         stepContainers.forEachIndexed { idx, v ->
             v.visibility = if (idx + 1 == currentStep) View.VISIBLE else View.GONE
         }
-        if (currentStep == 3) {
+        if (currentStep == STEP_DEPLOY) {
             stopBootPolling()
             startInstallPolling()
-        } else if (currentStep == 4) {
+        } else if (currentStep == STEP_BOOT) {
             stopInstallPolling()
             startBootPolling()
             renderBootStage(lastStatus ?: StatusStore.latest().status)
@@ -486,7 +614,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     private fun updateStepChrome() {
         pbWizardStep.trackColor = themeColor(R.color.progress_track)
         pbWizardStep.setIndicatorColor(themeColor(R.color.primary))
-        pbWizardStep.setProgressCompat(currentStep * 25, true)
+        pbWizardStep.setProgressCompat(currentStep * 20, true)
         stepLabels.forEachIndexed { idx, tv ->
             val stepNum = idx + 1
             when {
@@ -508,8 +636,12 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
     private fun handleBackNavigation() {
         when (currentStep) {
-            2 -> goToStep(1)
-            3 -> {
+            STEP_PREFLIGHT -> {
+                runPassiveModeProbe(initialSelection = false)
+                goToStep(STEP_MODE)
+            }
+            STEP_IMAGE -> goToStep(STEP_PREFLIGHT)
+            STEP_DEPLOY -> {
                 if (lastInstallStatus?.state == "running") {
                     Toast.makeText(this, "部署正在后台运行，可随时返回本页继续查看", Toast.LENGTH_SHORT).show()
                 }
@@ -524,7 +656,253 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         handleBackNavigation()
     }
 
-    // ---------------- Step 1: Preflight ----------------
+    // ---------------- Step 1: Launch Mode Selection & Strict Auth ----------------
+
+    /** Runs purely passive detection (never spawns `su` or sends `RUN_COMMAND`). */
+    private fun runPassiveModeProbe(initialSelection: Boolean) {
+        val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown"
+        tvModeDeviceInfo.text = "当前设备：$abi · Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）"
+
+        val nr = RootShell.nonRoot()
+        val probe = SetupWizardLogic.ModeProbe(
+            suBinaryDetected = RootShell.hasSuBinary(),
+            rootVerified = RootShell.isRootVerified(),
+            termuxInstalled = nr?.isTermuxInstalled() == true,
+            hasRunCommandPerm = nr?.hasRunCommandPermission() == true
+        )
+        lastModeProbe = probe
+
+        if (initialSelection) {
+            val prev = RootShell.preferredMode()
+            selectedLaunchMode = SetupWizardLogic.recommendLaunchMode(probe, prev)
+        }
+        renderModeSelectionUi(probe)
+    }
+
+    private fun selectLaunchMode(mode: TransportMode) {
+        selectedLaunchMode = mode
+        llModeAuthStatus.visibility = View.GONE
+        lastModeProbe?.let { renderModeSelectionUi(it) }
+    }
+
+    private fun renderModeSelectionUi(probe: SetupWizardLogic.ModeProbe) {
+        val rootSelected = selectedLaunchMode == TransportMode.ROOT
+        rbModeRoot.isChecked = rootSelected
+        rbModeNonRoot.isChecked = !rootSelected
+
+        // Root card availability badge & passive detail
+        when {
+            probe.rootVerified -> {
+                tvRootAvailBadge.text = "已授权 · 推荐"
+                tvRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_ok)
+                tvRootAvailBadge.setTextColor(themeColor(R.color.ok))
+                tvRootDetectDetail.text = "自检状态：已获得 Root 权限，无需再次弹窗，点击下方按钮即可直接进入体检。"
+            }
+            probe.suBinaryDetected -> {
+                tvRootAvailBadge.text = "可用 · 推荐"
+                tvRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_info)
+                tvRootAvailBadge.setTextColor(themeColor(R.color.primary))
+                tvRootDetectDetail.text = "自检状态：检测到系统 su，点击下方按钮后将请求一次 Root 授权并等待你确认。"
+            }
+            else -> {
+                tvRootAvailBadge.text = "未检测到 su"
+                tvRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_idle)
+                tvRootAvailBadge.setTextColor(themeColor(R.color.text_secondary))
+                tvRootDetectDetail.text = "自检状态：未发现 su 文件（可能未 Root；如使用 KernelSU / APatch 请先在管理器中对本应用放行后再点「重新检测」）。"
+            }
+        }
+
+        // Non-Root card availability badge & passive detail
+        when {
+            !probe.termuxInstalled -> {
+                tvNonRootAvailBadge.text = "需安装 Termux"
+                tvNonRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_caution)
+                tvNonRootAvailBadge.setTextColor(themeColor(R.color.caution))
+                tvNonRootDetectDetail.text = "自检状态：未检测到 Termux，选择此模式后请先通过下方链接安装并打开一次 Termux。"
+            }
+            probe.hasRunCommandPerm -> {
+                tvNonRootAvailBadge.text = "已授权 · 可用"
+                tvNonRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_ok)
+                tvNonRootAvailBadge.setTextColor(themeColor(R.color.ok))
+                tvNonRootDetectDetail.text = "自检状态：已安装 Termux 且已授予 RUN_COMMAND 权限；点击下方按钮验证外部调用通道即可继续。"
+            }
+            else -> {
+                tvNonRootAvailBadge.text = "可用（需授权）"
+                tvNonRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_info)
+                tvNonRootAvailBadge.setTextColor(themeColor(R.color.primary))
+                tvNonRootDetectDetail.text = "自检状态：已安装 Termux，选择后需授予 RUN_COMMAND 权限并开启 allow-external-apps。"
+            }
+        }
+
+        // Contextual Termux setup cards: ONLY shown when Non-Root mode is selected
+        if (!rootSelected) {
+            cardModeTermuxMissing.visibility = if (probe.termuxInstalled) View.GONE else View.VISIBLE
+            cardModeNonRootGuide.visibility = if (probe.termuxInstalled) View.VISIBLE else View.GONE
+            if (probe.termuxInstalled) {
+                val permStep = if (probe.hasRunCommandPerm) "① RUN_COMMAND 权限：已授予" else "① RUN_COMMAND 权限：待授予（点击下方按钮时弹出系统授权）"
+                val extStep = "② 在 Termux 中粘贴执行下方命令启用 allow-external-apps = true（若已开启可直接点下方按钮验证）"
+                tvModeNonRootChecklist.text = "$permStep\n$extStep"
+            }
+        } else {
+            cardModeTermuxMissing.visibility = View.GONE
+            cardModeNonRootGuide.visibility = View.GONE
+        }
+
+        updateModeConfirmCta()
+    }
+
+    private fun updateModeConfirmCta() {
+        val probe = lastModeProbe
+        if (modeAuthorizing) {
+            btnStepModeConfirm.isEnabled = false
+            btnStepModeConfirm.text = "正在等待权限确认…"
+            return
+        }
+        if (selectedLaunchMode == TransportMode.ROOT) {
+            btnStepModeConfirm.isEnabled = true
+            btnStepModeConfirm.text = when {
+                probe?.rootVerified == true -> "使用 Root 模式并继续体检"
+                probe?.suBinaryDetected == true -> "请求 Root 授权并继续"
+                else -> "尝试验证 Root 授权并继续"
+            }
+        } else {
+            if (probe?.termuxInstalled != true) {
+                btnStepModeConfirm.isEnabled = false
+                btnStepModeConfirm.text = "请先安装 Termux 后重新检测"
+            } else if (!probe.hasRunCommandPerm) {
+                btnStepModeConfirm.isEnabled = true
+                btnStepModeConfirm.text = "授予 Termux 权限并继续"
+            } else {
+                btnStepModeConfirm.isEnabled = true
+                btnStepModeConfirm.text = "验证 Termux 通道并继续"
+            }
+        }
+    }
+
+    private fun showModeAuthStatus(loading: Boolean, isError: Boolean, message: String) {
+        llModeAuthStatus.visibility = View.VISIBLE
+        pbModeAuth.visibility = if (loading) View.VISIBLE else View.GONE
+        tvModeAuthMsg.text = message
+        tvModeAuthMsg.setTextColor(
+            themeColor(
+                when {
+                    isError -> R.color.warn
+                    loading -> R.color.primary
+                    else -> R.color.ok
+                }
+            )
+        )
+    }
+
+    private fun confirmAndAuthorizeSelectedMode() {
+        if (modeAuthorizing) return
+        if (selectedLaunchMode == TransportMode.ROOT) {
+            verifyAndCommitRootMode()
+        } else {
+            val nr = RootShell.nonRoot()
+            if (nr == null || !nr.isTermuxInstalled()) {
+                showModeAuthStatus(loading = false, isError = true, message = "未检测到 Termux，请先安装并打开一次 Termux 后再点「重新检测」。")
+                return
+            }
+            if (!nr.hasRunCommandPermission()) {
+                // Request ONLY RUN_COMMAND once and wait for onRequestPermissionsResult — never touch su!
+                modeAuthorizing = true
+                pendingContinueAfterTermuxPerm = true
+                updateModeConfirmCta()
+                showModeAuthStatus(
+                    loading = true,
+                    isError = false,
+                    message = "正在等待系统弹窗授予 Termux RUN_COMMAND 权限…"
+                )
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(TermuxNonRootTransport.PERM_RUN_COMMAND),
+                    REQ_TERMUX_PERM
+                )
+            } else {
+                verifyAndCommitNonRootMode()
+            }
+        }
+    }
+
+    private fun verifyAndCommitRootMode() {
+        modeAuthorizing = true
+        updateModeConfirmCta()
+        showModeAuthStatus(
+            loading = true,
+            isError = false,
+            message = "正在请求 / 验证 Root 权限，请在弹出的授权窗口中点击「允许」（最多等待 30 秒）…"
+        )
+        Actions.compute({
+            RootShell.verifyRoot(timeoutSec = 30, force = !RootShell.isRootVerified())
+        }) { granted ->
+            if (isFinishing || isDestroyed) return@compute
+            modeAuthorizing = false
+            if (granted) {
+                RootShell.setPreferredMode(TransportMode.ROOT)
+                CapabilityStore.invalidate()
+                brokenModeWire = null
+                brokenReasonText = null
+                cardAuthBroken.visibility = View.GONE
+                llModeAuthStatus.visibility = View.GONE
+                runPassiveModeProbe(initialSelection = false)
+                goToStep(STEP_PREFLIGHT)
+                runPreflightCheck(autoBootstrapIfMissing = false)
+            } else {
+                runPassiveModeProbe(initialSelection = false)
+                showModeAuthStatus(
+                    loading = false,
+                    isError = true,
+                    message = "未获得 Root 授权（拒绝、超时或设备未 Root）。请确认已在 Magisk / KernelSU 中允许本应用后重试，或改选「非 Root 模式」。"
+                )
+                updateModeConfirmCta()
+            }
+        }
+    }
+
+    private fun verifyAndCommitNonRootMode() {
+        val nr = RootShell.nonRoot()
+        if (nr == null || !nr.isTermuxInstalled() || !nr.hasRunCommandPermission()) {
+            modeAuthorizing = false
+            runPassiveModeProbe(initialSelection = false)
+            showModeAuthStatus(loading = false, isError = true, message = "Termux 未安装或尚未授予 RUN_COMMAND 权限。")
+            return
+        }
+        modeAuthorizing = true
+        updateModeConfirmCta()
+        showModeAuthStatus(
+            loading = true,
+            isError = false,
+            message = "正在通过 Termux RUN_COMMAND 验证外部调用通道（allow-external-apps）…"
+        )
+        Actions.compute({
+            nr.pingExternalApps(timeoutSec = 12)
+        }) { res ->
+            if (isFinishing || isDestroyed) return@compute
+            modeAuthorizing = false
+            if (res.ok) {
+                RootShell.setPreferredMode(TransportMode.TERMUX_NON_ROOT)
+                CapabilityStore.invalidate()
+                brokenModeWire = null
+                brokenReasonText = null
+                cardAuthBroken.visibility = View.GONE
+                llModeAuthStatus.visibility = View.GONE
+                runPassiveModeProbe(initialSelection = false)
+                goToStep(STEP_PREFLIGHT)
+                runPreflightCheck(autoBootstrapIfMissing = false)
+            } else {
+                runPassiveModeProbe(initialSelection = false)
+                showModeAuthStatus(
+                    loading = false,
+                    isError = true,
+                    message = "Termux 外部调用验证失败：${res.text().ifBlank { "rc=${res.code}" }}\n请先复制上方命令在 Termux 执行，再点「验证 Termux 通道并继续」。"
+                )
+                updateModeConfirmCta()
+            }
+        }
+    }
+
+    // ---------------- Step 2: Preflight ----------------
 
     private fun renderDeviceStaticInfo() {
         val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown"
@@ -534,36 +912,40 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         tvDeviceSummary.text = "架构：$abi · Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）"
 
         Actions.compute({
-            val hasRoot = RootShell.hasRoot()
-            Pair(hasRoot, RootShell.activeMode())
-        }) { (hasRoot, mode) ->
+            RootShell.activeMode()
+        }) { mode ->
             if (isFinishing || isDestroyed) return@compute
-            when {
-                hasRoot -> {
+            when (mode) {
+                TransportMode.ROOT -> {
                     tvModeBadge.text = "Root 模式"
                     tvModeBadge.background = themeDrawable(R.drawable.bg_pill_ok)
                     tvModeBadge.setTextColor(themeColor(R.color.ok))
                     cardTermuxMissing.visibility = View.GONE
                     cardNonRootSetup.visibility = View.GONE
                 }
-                !termuxInstalled -> {
-                    tvModeBadge.text = "缺少 Termux"
-                    tvModeBadge.background = themeDrawable(R.drawable.bg_pill_bad)
-                    tvModeBadge.setTextColor(themeColor(R.color.warn))
-                    cardTermuxMissing.visibility = View.VISIBLE
+                TransportMode.TERMUX_NON_ROOT -> {
+                    tvModeBadge.text = "非 Root 模式"
+                    tvModeBadge.background = themeDrawable(R.drawable.bg_pill_info)
+                    tvModeBadge.setTextColor(themeColor(R.color.primary))
+                    cardTermuxMissing.visibility = View.GONE
                     cardNonRootSetup.visibility = View.GONE
                 }
-                else -> {
-                    tvModeBadge.text = if (mode == TransportMode.TERMUX_NON_ROOT) "非 Root 模式" else "待授权"
-                    tvModeBadge.background = themeDrawable(
-                        if (mode == TransportMode.TERMUX_NON_ROOT) R.drawable.bg_pill_info else R.drawable.bg_pill_caution
-                    )
-                    tvModeBadge.setTextColor(
-                        themeColor(if (mode == TransportMode.TERMUX_NON_ROOT) R.color.primary else R.color.caution)
-                    )
-                    cardTermuxMissing.visibility = View.GONE
-                    cardNonRootSetup.visibility = View.VISIBLE
-                    btnGrantRunCmd.visibility = if (hasPerm) View.GONE else View.VISIBLE
+                TransportMode.UNAVAILABLE -> {
+                    if (!termuxInstalled && RootShell.preferredMode() == TransportMode.TERMUX_NON_ROOT) {
+                        tvModeBadge.text = "缺少 Termux"
+                        tvModeBadge.background = themeDrawable(R.drawable.bg_pill_bad)
+                        tvModeBadge.setTextColor(themeColor(R.color.warn))
+                        cardTermuxMissing.visibility = View.VISIBLE
+                        cardNonRootSetup.visibility = View.GONE
+                    } else {
+                        tvModeBadge.text = "待授权"
+                        tvModeBadge.background = themeDrawable(R.drawable.bg_pill_caution)
+                        tvModeBadge.setTextColor(themeColor(R.color.caution))
+                        cardTermuxMissing.visibility = View.GONE
+                        val showNonRoot = RootShell.preferredMode() == TransportMode.TERMUX_NON_ROOT
+                        cardNonRootSetup.visibility = if (showNonRoot) View.VISIBLE else View.GONE
+                        btnGrantRunCmd.visibility = if (showNonRoot && !hasPerm) View.VISIBLE else View.GONE
+                    }
                 }
             }
         }
@@ -633,9 +1015,9 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
             // Also check if an install job is already running in background
             Actions.compute({ runCatching { HaosCtl.installStatus() }.getOrNull() }) { ist ->
-                if (!isFinishing && !isDestroyed && ist?.state == "running" && currentStep == 1) {
+                if (!isFinishing && !isDestroyed && ist?.state == "running" && currentStep == STEP_PREFLIGHT) {
                     Toast.makeText(this, "检测到后台正在执行部署任务，已自动接管进度", Toast.LENGTH_SHORT).show()
-                    goToStep(3)
+                    goToStep(STEP_DEPLOY)
                 }
             }
         }
@@ -841,7 +1223,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         tvDeployTitle.text = if (resume) "正在断点续跑部署…" else "正在同步控制脚本…"
         tvDeployMsg.text = "S1 同步内置 Termux 控制脚本并校验 SHA-256…"
         pbDeployOverall.setProgressCompat(5, true)
-        goToStep(3)
+        goToStep(STEP_DEPLOY)
 
         HaosService.start(this, false)
         HaosService.updateInstallProgress(this, "正在部署 HAOS 环境…")
@@ -1135,7 +1517,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     // ---------------- Step 4: First Boot Watch ----------------
 
     private fun enterStep4AndBoot() {
-        goToStep(4)
+        goToStep(STEP_BOOT)
         if (!bootStartedAutomatically) {
             bootStartedAutomatically = true
             val st = lastStatus ?: StatusStore.latest().status
@@ -1176,7 +1558,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
     override fun onStatus(s: StatusStore.Snapshot) {
         lastStatus = s.status
-        if (currentStep == 4 && !isFinishing && !isDestroyed) {
+        if (currentStep == STEP_BOOT && !isFinishing && !isDestroyed) {
             renderBootStage(s.status)
         }
     }
@@ -1396,8 +1778,17 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     companion object {
+        const val STEP_MODE = 1
+        const val STEP_PREFLIGHT = 2
+        const val STEP_IMAGE = 3
+        const val STEP_DEPLOY = 4
+        const val STEP_BOOT = 5
+
         const val EXTRA_FROM_SETTINGS = "from_settings"
         const val EXTRA_RESUME_RUNNING = "resume_running"
+        const val EXTRA_START_STEP = "start_step"
+        const val EXTRA_BROKEN_MODE = "broken_mode"
+        const val EXTRA_BROKEN_REASON = "broken_reason"
         private const val REQ_TERMUX_PERM = 2001
         private const val INSTALL_POLL_MS = 1500L
         private const val BOOT_POLL_MS = 5000L

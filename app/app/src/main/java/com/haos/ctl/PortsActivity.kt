@@ -87,7 +87,7 @@ class PortsActivity : BaseActivity() {
             editing = false
             dirty = false
             render()
-            tvMsg.text = "点击右上角「编辑」可添加、启停或删除端口转发。"
+            tvMsg.text = "点击右上角「编辑」可添加、启停或删除端口。修改后点「保存到配置」才写入。"
         }
     }
 
@@ -95,7 +95,7 @@ class PortsActivity : BaseActivity() {
         editing = true
         dirty = false
         render()
-        tvMsg.text = "编辑模式：修改后点击底部「保存到配置」写入。"
+        tvMsg.text = "编辑模式：修改端口后点「保存到配置」生效；点「取消」放弃修改。"
     }
 
     private fun cancelEdit() {
@@ -194,12 +194,28 @@ class PortsActivity : BaseActivity() {
                 setTextColor(color(R.color.text_primary))
                 TypographyApplier.styleText(this, weight = 600, baseSp = 14.5f)
             })
-            left.addView(TextView(this).apply {
-                text = "${p.proto.uppercase()}  ${p.host} → ${p.guest}"
+            val detailRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(4), 0, 0)
+            }
+            detailRow.addView(TextView(this).apply {
+                text = p.proto.uppercase()
                 setTextColor(color(R.color.text_secondary))
-                setPadding(0, dp(3), 0, 0)
-                TypographyApplier.styleText(this, weight = 400, baseSp = 12.5f, monospace = true)
+                background = themeDrawable(R.drawable.bg_proto_badge)
+                setPadding(dp(6), dp(1), dp(6), dp(1))
+                TypographyApplier.styleText(this, weight = 500, baseSp = 11f, monospace = true)
             })
+            detailRow.addView(TextView(this).apply {
+                text = "${p.host} → ${p.guest}"
+                setTextColor(color(R.color.text_secondary))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) }
+                TypographyApplier.styleText(this, weight = 400, baseSp = 12.5f, monospace = false)
+            })
+            left.addView(detailRow)
             top.addView(left)
 
             if (!editing) {
@@ -211,6 +227,12 @@ class PortsActivity : BaseActivity() {
                     TypographyApplier.styleText(this, weight = 600, baseSp = 12f)
                 })
             } else {
+                top.addView(TextView(this).apply {
+                    text = "启用"
+                    setTextColor(color(R.color.text_secondary))
+                    setPadding(0, 0, dp(6), 0)
+                    TypographyApplier.styleText(this, weight = 400, baseSp = 12f)
+                })
                 top.addView(MaterialSwitch(this).apply {
                     isChecked = p.enabled
                     setOnCheckedChangeListener { _, v ->

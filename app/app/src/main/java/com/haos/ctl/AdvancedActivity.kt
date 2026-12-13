@@ -156,7 +156,8 @@ class AdvancedActivity : BaseActivity() {
         Actions.read("检测幽灵进程限制", { HaosCtl.phantomStatus() }) { r ->
             if (isFinishing || isDestroyed) return@read
             if (!r.ok) {
-                val nonRoot = CapabilityStore.latest()?.phantomDisable == false || !RootShell.hasRoot()
+                val nonRoot = CapabilityStore.latest()?.phantomDisable == false ||
+                    RootShell.activeMode() != TransportMode.ROOT
                 if (nonRoot) {
                     val hint = if (Build.VERSION.SDK_INT >= 34) {
                         "当前为非 Root 模式：请前往「系统设置 → 开发者选项 → 停用子进程限制」手动开启，避免后台强杀 QEMU。"
@@ -438,7 +439,10 @@ class AdvancedActivity : BaseActivity() {
     private fun trimDisk() {
         alertDialogBuilder()
             .setTitle("回收虚拟磁盘空间")
-            .setMessage("让 HAOS guest 在线执行 fstrim 丢弃未用块，不会删除数据。确定继续？")
+            .setMessage(
+                "通过 guest 串口对所有已挂载分区执行 fstrim，把 guest 内部已释放的块还给手机存储。" +
+                    "不会删除数据，也不重启 HAOS；串口忙时可能会失败。确定继续？"
+            )
             .setNegativeButton("取消", null)
             .setPositiveButton("开始回收") { _, _ -> doTrim() }
             .show()
@@ -463,7 +467,7 @@ class AdvancedActivity : BaseActivity() {
                 tvDiskResult.text = if (rec > 0) {
                     "已回收 ${rec} MB（${Labels.gb(before)} → ${Labels.gb(after)} GB）。\n$guest"
                 } else {
-                    "未回收（0 MB）。空闲块可能已是稀疏空洞。\n$guest"
+                    "本次未回收（0 MB）。说明镜像里的空闲块本来就是稀疏空洞；要进一步降低占用需先在 HA 内删除不需要的数据或备份，再执行回收。\n$guest"
                 }
             } catch (e: Exception) {
                 tvDiskResult.text = "解析失败：${e.message}\n" + r.out.take(1200)

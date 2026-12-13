@@ -109,7 +109,7 @@ class SettingsFragment : Fragment() {
             }
             cfg = o
             bindConfig(o)
-            showMsg("")
+            showMsg("已从 app.config.json 重新载入配置；未保存的修改已丢弃。")
         }
     }
 

@@ -47,7 +47,7 @@ object StatusPhase {
             st.uiHttp == 0 ->
                 View("UI 无响应", Tone.WARN, up, "HAOS 进程在运行，但网页连续多次检查无响应")
             else ->
-                View("异常", Tone.WARN, up, "HA 网页返回 HTTP ${st.uiHttp}，请查看日志排查")
+                View("异常", Tone.WARN, up, "Home Assistant 管理网页返回错误码 ${st.uiHttp}，服务暂不可用，请到「日志」页查看原因")
         }
 
         return if (error != null) {

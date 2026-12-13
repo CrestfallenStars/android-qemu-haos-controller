@@ -29,15 +29,33 @@ object RootShell {
 
     private val rootTransport = RootTransport()
 
+    private val unconfiguredTransport = object : CommandTransport {
+        override val mode: TransportMode = TransportMode.UNAVAILABLE
+        override fun isAvailable(): Boolean = false
+        override fun ctl(vararg args: String, stdin: String?, timeoutSec: Long): Result =
+            Result(-1, "", "尚未选择启动模式，请先在安装向导中选择 Root 或非 Root 模式")
+
+        override fun readFile(path: String): Result =
+            Result(-1, "", "尚未选择启动模式，请先在安装向导中选择 Root 或非 Root 模式")
+    }
+
+    @Volatile
+    private var appContext: Context? = null
+
     @Volatile
     private var nonRootTransport: TermuxNonRootTransport? = null
 
     @Volatile
     private var overrideTransport: CommandTransport? = null
 
+    @Volatile
+    private var allowAutoDetectWithoutPreference: Boolean = false
+
     fun init(context: Context) {
+        val app = context.applicationContext
+        appContext = app
         if (nonRootTransport == null) {
-            nonRootTransport = TermuxNonRootTransport(context.applicationContext)
+            nonRootTransport = TermuxNonRootTransport(app)
         }
     }
 
@@ -46,22 +64,84 @@ object RootShell {
         overrideTransport = transport
     }
 
+    /** Allows legacy auto-detection when `skip_preflight` is explicitly passed for diagnostics. */
+    fun setAllowAutoDetectWithoutPreference(allow: Boolean) {
+        allowAutoDetectWithoutPreference = allow
+    }
+
     fun nonRoot(): TermuxNonRootTransport? = nonRootTransport
+
+    /** User-chosen launch mode persisted in [UiPrefs], or null if not yet selected. */
+    fun preferredMode(): TransportMode? {
+        val ctx = appContext ?: return null
+        return when (UiPrefs.launchMode(ctx)) {
+            UiPrefs.LAUNCH_MODE_ROOT -> TransportMode.ROOT
+            UiPrefs.LAUNCH_MODE_NON_ROOT -> TransportMode.TERMUX_NON_ROOT
+            else -> null
+        }
+    }
+
+    fun setPreferredMode(mode: TransportMode) {
+        val ctx = appContext ?: return
+        val value = when (mode) {
+            TransportMode.ROOT -> UiPrefs.LAUNCH_MODE_ROOT
+            TransportMode.TERMUX_NON_ROOT -> UiPrefs.LAUNCH_MODE_NON_ROOT
+            TransportMode.UNAVAILABLE -> UiPrefs.LAUNCH_MODE_UNSET
+        }
+        UiPrefs.setLaunchMode(ctx, value)
+        if (mode == TransportMode.TERMUX_NON_ROOT) {
+            rootTransport.clearCache()
+        }
+    }
+
+    /** Passive check for `su` binary presence (never triggers a Root popup). */
+    fun hasSuBinary(): Boolean = rootTransport.hasSuBinary()
+
+    /** Passive check for whether Root was already verified in this process. */
+    fun isRootVerified(): Boolean = rootTransport.cachedAvailable() == true
+
+    /** Explicit interactive Root verification with configurable wait timeout for user prompt. */
+    fun verifyRoot(timeoutSec: Long = 30, force: Boolean = false): Boolean =
+        rootTransport.verify(timeoutSec = timeoutSec, force = force)
 
     fun activeTransport(): CommandTransport {
         overrideTransport?.let { return it }
-        if (rootTransport.isAvailable()) return rootTransport
-        val nr = nonRootTransport
-        if (nr != null && nr.isAvailable()) return nr
-        return nr ?: rootTransport
+        return when (preferredMode()) {
+            TransportMode.ROOT -> rootTransport
+            TransportMode.TERMUX_NON_ROOT -> nonRootTransport ?: unconfiguredTransport
+            TransportMode.UNAVAILABLE, null -> {
+                if (appContext != null && !allowAutoDetectWithoutPreference) {
+                    unconfiguredTransport
+                } else if (rootTransport.isAvailable()) {
+                    rootTransport
+                } else {
+                    val nr = nonRootTransport
+                    if (nr != null && nr.isAvailable()) nr else (nr ?: rootTransport)
+                }
+            }
+        }
     }
 
     fun activeMode(): TransportMode {
         overrideTransport?.let { return it.mode }
-        if (rootTransport.isAvailable()) return TransportMode.ROOT
-        val nr = nonRootTransport
-        if (nr != null && nr.isAvailable()) return TransportMode.TERMUX_NON_ROOT
-        return TransportMode.UNAVAILABLE
+        return when (preferredMode()) {
+            TransportMode.ROOT ->
+                if (rootTransport.isAvailable()) TransportMode.ROOT else TransportMode.UNAVAILABLE
+            TransportMode.TERMUX_NON_ROOT -> {
+                val nr = nonRootTransport
+                if (nr != null && nr.isAvailable()) TransportMode.TERMUX_NON_ROOT else TransportMode.UNAVAILABLE
+            }
+            TransportMode.UNAVAILABLE, null -> {
+                if (appContext != null && !allowAutoDetectWithoutPreference) {
+                    TransportMode.UNAVAILABLE
+                } else if (rootTransport.isAvailable()) {
+                    TransportMode.ROOT
+                } else {
+                    val nr = nonRootTransport
+                    if (nr != null && nr.isAvailable()) TransportMode.TERMUX_NON_ROOT else TransportMode.UNAVAILABLE
+                }
+            }
+        }
     }
 
     fun resetModeCache() {
@@ -81,5 +161,19 @@ object RootShell {
 
     fun readFile(path: String): Result = activeTransport().readFile(path)
 
-    fun hasRoot(): Boolean = rootTransport.isAvailable()
+    /** True only when Root mode is active/allowed and `su` is verified; never spawns `su` in Non-Root mode. */
+    fun hasRoot(): Boolean {
+        overrideTransport?.let { return it.mode == TransportMode.ROOT && it.isAvailable() }
+        return when (preferredMode()) {
+            TransportMode.ROOT -> rootTransport.isAvailable()
+            TransportMode.TERMUX_NON_ROOT -> false
+            TransportMode.UNAVAILABLE, null -> {
+                if (appContext != null && !allowAutoDetectWithoutPreference) {
+                    false
+                } else {
+                    rootTransport.isAvailable()
+                }
+            }
+        }
+    }
 }

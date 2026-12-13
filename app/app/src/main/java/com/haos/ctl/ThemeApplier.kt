@@ -291,7 +291,12 @@ object ThemeApplier {
                     pal.surface -> BgRole.CARD
                     pal.surfaceSubtle -> {
                         val r10 = 10f * density
-                        if (abs(bg.cornerRadius - r10) < 1.5f * density) BgRole.CODE_BOX else BgRole.METRIC_TILE
+                        val r6 = 6f * density
+                        if (abs(bg.cornerRadius - r10) < 1.5f * density || abs(bg.cornerRadius - r6) < 1.5f * density) {
+                            BgRole.CODE_BOX
+                        } else {
+                            BgRole.METRIC_TILE
+                        }
                     }
                     pal.navIndicator, pal.infoBg -> {
                         if (bg.cornerRadius > 30f * density) BgRole.PILL_INFO else BgRole.NAV_INDICATOR

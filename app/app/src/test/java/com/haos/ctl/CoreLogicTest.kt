@@ -252,6 +252,42 @@ class CoreLogicTest {
             SetupWizardLogic.StartupAction.NONE,
             SetupWizardLogic.decideStartupAction(TransportMode.TERMUX_NON_ROOT, null, freshReady, skipped = true)
         )
+        // Broken permission environment or unset launch mode ALWAYS launches wizard even if previously skipped
+        assertEquals(
+            SetupWizardLogic.StartupAction.LAUNCH_WIZARD,
+            SetupWizardLogic.decideStartupAction(
+                TransportMode.UNAVAILABLE, null, null, skipped = true,
+                preferredModeSet = false, permissionBroken = false
+            )
+        )
+        assertEquals(
+            SetupWizardLogic.StartupAction.LAUNCH_WIZARD,
+            SetupWizardLogic.decideStartupAction(
+                TransportMode.UNAVAILABLE, null, null, skipped = true,
+                preferredModeSet = true, permissionBroken = true
+            )
+        )
+
+        // Passive launch mode recommendation
+        assertEquals(
+            TransportMode.ROOT,
+            SetupWizardLogic.recommendLaunchMode(
+                SetupWizardLogic.ModeProbe(suBinaryDetected = true, rootVerified = false, termuxInstalled = true, hasRunCommandPerm = false)
+            )
+        )
+        assertEquals(
+            TransportMode.TERMUX_NON_ROOT,
+            SetupWizardLogic.recommendLaunchMode(
+                SetupWizardLogic.ModeProbe(suBinaryDetected = false, rootVerified = false, termuxInstalled = true, hasRunCommandPerm = false)
+            )
+        )
+        assertEquals(
+            TransportMode.TERMUX_NON_ROOT,
+            SetupWizardLogic.recommendLaunchMode(
+                SetupWizardLogic.ModeProbe(suBinaryDetected = true, rootVerified = false, termuxInstalled = true, hasRunCommandPerm = true),
+                previousMode = TransportMode.TERMUX_NON_ROOT
+            )
+        )
 
         // Deploy progress: (100+100+100+60+0+0)/6 = 60%
         assertEquals(60, SetupWizardLogic.overallDeployProgressPct(runningStatus.stages))

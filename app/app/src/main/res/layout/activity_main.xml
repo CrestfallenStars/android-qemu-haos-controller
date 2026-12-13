@@ -102,8 +102,7 @@
             android:orientation="vertical"
             android:gravity="center"
             android:clickable="true"
-            android:focusable="true"
-            android:background="?attr/selectableItemBackground">
+            android:focusable="true">
 
             <FrameLayout
                 android:id="@+id/navPillDashboard"
@@ -138,8 +137,7 @@
             android:orientation="vertical"
             android:gravity="center"
             android:clickable="true"
-            android:focusable="true"
-            android:background="?attr/selectableItemBackground">
+            android:focusable="true">
 
             <FrameLayout
                 android:id="@+id/navPillServices"
@@ -174,8 +172,7 @@
             android:orientation="vertical"
             android:gravity="center"
             android:clickable="true"
-            android:focusable="true"
-            android:background="?attr/selectableItemBackground">
+            android:focusable="true">
 
             <FrameLayout
                 android:id="@+id/navPillLogs"
@@ -210,8 +207,7 @@
             android:orientation="vertical"
             android:gravity="center"
             android:clickable="true"
-            android:focusable="true"
-            android:background="?attr/selectableItemBackground">
+            android:focusable="true">
 
             <FrameLayout
                 android:id="@+id/navPillSettings"

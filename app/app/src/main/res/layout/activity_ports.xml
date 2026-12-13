@@ -61,8 +61,9 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="宿主端口为手机侧监听端口，guest 端口为 HAOS 内部服务端口。保存到 app.config.json 后需重启 HAOS（重建 QEMU）生效。"
+                android:text="宿主端口是手机侧监听的端口；guest 端口是 HAOS 内服务的端口。QEMU 启动时按此表建立转发，运行中修改需重启 QEMU 才生效。"
                 android:textSize="12sp"
+                android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
 
             <TextView

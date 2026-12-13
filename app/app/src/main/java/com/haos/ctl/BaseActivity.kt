@@ -241,9 +241,11 @@ open class BaseActivity : AppCompatActivity() {
         val nightBits = if (appliedDarkMode) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         cfg.uiMode = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBits
         cfg.fontScale = UiPrefs.effectiveFontScale(this)
-        val cfgCtx = createConfigurationContext(cfg)
         val themeRes = if (UiPrefs.useCustomFont(this)) R.style.AppTheme_CustomFont else R.style.AppTheme
-        return ContextThemeWrapper(cfgCtx, themeRes)
+        // Wrap Activity directly so WindowManager retains the Activity window token (fixes BadTokenException).
+        return ContextThemeWrapper(this, themeRes).apply {
+            applyOverrideConfiguration(cfg)
+        }
     }
 
     /** Creates an AlertDialog.Builder synced to current in-place theme and typography. */

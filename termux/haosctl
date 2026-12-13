@@ -2635,12 +2635,17 @@ install_preflight_bash_fallback() {
   disk_mb=${HAOSCTL_FAKE_DISK_FREE_MB:-$(df -Pk /data 2>/dev/null | tail -1 | awk '{print int($4/1024)}')}
   [ -n "${disk_mb:-}" ] || disk_mb=$(df -Pk "$H" 2>/dev/null | tail -1 | awk '{print int($4/1024)}')
   mem_mb=${mem_mb:-0}; disk_mb=${disk_mb:-0}
-  [ -f "$IMG" ] && img_exists=1
+  [ -f "$IMG" ] || [ -f "$H/haos_fresh.img" ] && img_exists=1
 
   local arch_st=pass disk_st=pass mem_st=pass termux_st=pass
   if [ "$arch" != "aarch64" ] && [ "$arch" != "arm64" ]; then arch_st=fail; ready=0; fi
   if [ ! -d "$PREFIX" ]; then termux_st=fail; ready=0; fi
-  if [ "$disk_mb" -lt "$min_hard" ] 2>/dev/null; then disk_st=fail; ready=0
+  if [ "$disk_mb" -lt "$min_hard" ] 2>/dev/null; then
+    if [ "$img_exists" = 1 ] && [ "$disk_mb" -ge 1536 ] 2>/dev/null; then
+      disk_st=warn
+    else
+      disk_st=fail; ready=0
+    fi
   elif [ "$disk_mb" -lt "$min_rec" ] 2>/dev/null; then disk_st=warn; fi
   if [ "$mode" != "root" ] && [ "$mem_mb" -lt 3500 ] 2>/dev/null; then mem_st=fail; ready=0
   elif [ "$mode" != "root" ] && [ "$mem_mb" -lt 5600 ] 2>/dev/null; then mem_st=warn; fi

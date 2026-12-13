@@ -65,10 +65,10 @@ object TermuxBootstrap {
         if (specs.isEmpty()) {
             return RootShell.Result(-1, "", "assets/termux/manifest.json 为空")
         }
-        return if (RootShell.hasRoot()) {
-            deployViaRoot(ctx, specs)
-        } else {
-            deployViaNonRoot(ctx, specs)
+        return when (RootShell.activeMode()) {
+            TransportMode.ROOT -> deployViaRoot(ctx, specs)
+            TransportMode.TERMUX_NON_ROOT -> deployViaNonRoot(ctx, specs)
+            TransportMode.UNAVAILABLE -> RootShell.Result(-1, "", "未选择或未授权可用的运行模式，请先在向导中完成模式授权")
         }
     }
 

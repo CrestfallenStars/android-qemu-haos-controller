@@ -95,7 +95,11 @@ object StatusStore {
             val errMsg = when (RootShell.activeMode()) {
                 TransportMode.ROOT -> "无法读取状态（检查 Root / Termux）"
                 TransportMode.TERMUX_NON_ROOT -> "无法连接 Termux 桥接（请确认已启用 allow-external-apps）"
-                TransportMode.UNAVAILABLE -> "未检测到 Root 或 Termux 授权（请检查权限或安装 Termux）"
+                TransportMode.UNAVAILABLE -> if (RootShell.preferredMode() == null) {
+                    "请先在「环境安装与修复」中选择启动模式并完成授权"
+                } else {
+                    "当前运行模式权限已失效，请前往「环境安装与修复」重新授权或切换模式"
+                }
             }
             Snapshot(
                 status = prev.status,

@@ -137,12 +137,15 @@ object TypographyApplier {
             sp
         }
 
-        // 4. Apply exact Typeface without synthetic bold
+        // 4. Apply exact Typeface without synthetic bold; strip Noto Sans SC tall font metrics padding
         if (isMono) {
             if (tv.typeface != Typeface.MONOSPACE) {
                 tv.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL)
             }
         } else {
+            if (tv.includeFontPadding) {
+                tv.includeFontPadding = false
+            }
             val tf = typefaceFor(context, weight, followSystem)
             if (tv.typeface !== tf) {
                 tv.setTypeface(tf, Typeface.NORMAL)

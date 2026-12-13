@@ -45,7 +45,7 @@
                     android:paddingTop="5dp"
                     android:paddingBottom="5dp"
                     android:background="@drawable/bg_pill_idle"
-                    android:text="HA —"
+                    android:text="HA 网页 —"
                     android:textColor="@color/text_secondary" />
             </LinearLayout>
 
@@ -55,6 +55,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:textSize="12.5sp"
+                android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
 
             <ProgressBar
@@ -115,6 +116,15 @@
             </LinearLayout>
 
             <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="「打开 HA 网页」会在系统浏览器中打开；重启/复位会中断 HA，约 10–20 分钟恢复。"
+                android:textSize="11.5sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
                 android:id="@+id/tvAction"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -127,7 +137,7 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Runtime Telemetry Card -->
+        <!-- Runtime Telemetry Card (clean open layout, no gray tile boxes) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -163,86 +173,97 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="HAOS 实例" />
+                android:text="HAOS" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
                 android:orientation="horizontal">
 
                 <LinearLayout
-                    style="@style/MetricTile"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:text="运行时长" />
                     <TextView android:id="@+id/tvInfoGuestUp" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp" android:text="—" />
+                        android:layout_marginTop="4dp" android:text="—" />
                 </LinearLayout>
 
                 <LinearLayout
-                    style="@style/MetricTile"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:layout_marginStart="8dp">
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:text="网页状态" />
                     <TextView android:id="@+id/tvInfoHa" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp" android:text="—" />
+                        android:layout_marginTop="4dp" android:text="—" />
                 </LinearLayout>
 
                 <LinearLayout
-                    style="@style/MetricTile"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:layout_marginStart="8dp">
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:text="端口转发" />
                     <TextView android:id="@+id/tvInfoPorts" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp" android:text="—" />
+                        android:layout_marginTop="4dp" android:text="—" />
                 </LinearLayout>
             </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="10dp"
+                android:background="@color/divider" />
 
             <TextView
                 style="@style/GroupCaption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
                 android:text="QEMU 进程" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
                 android:orientation="horizontal">
 
                 <LinearLayout
-                    style="@style/MetricTile"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:text="PID" />
                     <TextView android:id="@+id/tvInfoPid" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp" android:text="—" />
+                        android:layout_marginTop="4dp" android:text="—" />
                 </LinearLayout>
 
                 <LinearLayout
-                    style="@style/MetricTile"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:layout_marginStart="8dp">
+                    android:layout_marginStart="12dp"
+                    android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="CPU 占用" />
+                        android:layout_height="wrap_content" android:text="CPU" />
                     <TextView android:id="@+id/tvInfoCpu" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp" android:text="—" />
+                        android:layout_marginTop="4dp" android:text="—" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -250,78 +271,96 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="4dp"
                 android:orientation="horizontal">
 
                 <LinearLayout
-                    style="@style/MetricTile"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1">
-                    <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="常驻内存 (RSS)" />
-                    <TextView android:id="@+id/tvInfoRss" style="@style/CardValue"
-                        android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp" android:text="—" />
-                </LinearLayout>
-
-                <LinearLayout
-                    style="@style/MetricTile"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:layout_marginStart="8dp">
+                    android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="换出内存 (Swap)" />
+                        android:layout_height="wrap_content" android:text="常驻内存（已用 / 上限）" />
+                    <TextView android:id="@+id/tvInfoRss" style="@style/CardValue"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp" android:text="—" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:orientation="vertical">
+                    <TextView style="@style/CardLabel" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:text="换出内存（已换出 / 上限）" />
                     <TextView android:id="@+id/tvInfoSwap" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp" android:text="—" />
+                        android:layout_marginTop="4dp" android:text="—" />
                 </LinearLayout>
             </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="10dp"
+                android:background="@color/divider" />
 
             <TextView
                 style="@style/GroupCaption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
                 android:text="宿主服务" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
                 android:orientation="horizontal">
 
                 <LinearLayout
-                    style="@style/MetricTile"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1">
+                    android:layout_weight="1"
+                    android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:text="SSH (Termux)" />
                     <TextView android:id="@+id/tvInfoSshd" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp" android:text="—" />
+                        android:layout_marginTop="4dp" android:text="—" />
                 </LinearLayout>
 
                 <LinearLayout
-                    style="@style/MetricTile"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:layout_marginStart="8dp">
+                    android:layout_marginStart="12dp"
+                    android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:text="mDNS 广播" />
                     <TextView android:id="@+id/tvInfoMdns" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp" android:text="—" />
+                        android:layout_marginTop="4dp" android:text="—" />
                 </LinearLayout>
             </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="状态每 10 秒自动更新；点右上角「立即刷新」可立即更新。\n常驻内存是 QEMU 进程实际占用的内存（RSS），换出内存是被换到手机 swap 的部分；两者都以 guest 配置内存为上限。手机自身的内存与 swap 见下方「手机资源」。"
+                android:textSize="11.5sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/text_secondary" />
 
             <LinearLayout
                 android:id="@+id/llMemState"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:padding="10dp"
-                android:background="@drawable/bg_metric_tile"
+                android:layout_marginTop="10dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:visibility="gone">
@@ -346,6 +385,7 @@
                     android:layout_weight="1"
                     android:layout_marginStart="10dp"
                     android:textSize="12sp"
+                    android:lineSpacingExtra="2dp"
                     android:textColor="@color/text_secondary" />
             </LinearLayout>
         </LinearLayout>
@@ -376,6 +416,106 @@
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
             </LinearLayout>
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="手机 swap" />
+                <TextView android:id="@+id/tvPhoneSwap" style="@style/CardValue"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="手机磁盘剩余" />
+                <TextView android:id="@+id/tvDisk" style="@style/CardValue"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="HAOS 镜像占用" />
+                <TextView android:id="@+id/tvImage" style="@style/CardValue"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="启动轮数 / A_TRY" />
+                <TextView android:id="@+id/tvBoot" style="@style/CardValue"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="手机局域网 IP" />
+                <TextView android:id="@+id/tvNet" style="@style/CardValue"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="A_TRY 是启动尝试计数，达到 3 会进入救援模式；启动脚本会自动重置。"
+                android:textSize="11.5sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/text_secondary" />
+        </LinearLayout>
+
+        <!-- Standalone Toggleable Performance Monitor Card (extensible for future charts) -->
+        <LinearLayout
+            android:id="@+id/cardPerfMonitor"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:background="@drawable/bg_card">
+
+            <TextView
+                style="@style/CardTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="性能监控面板" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="手机内存与 swap 实时占用趋势；可在「设置 → 外观」关闭此面板。"
+                android:textSize="11.5sp"
+                android:textColor="@color/text_secondary" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+                <TextView style="@style/CardLabel" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="手机内存已用" />
+                <TextView android:id="@+id/tvPerfMem" style="@style/CardValue"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
+            </LinearLayout>
+
             <com.google.android.material.progressindicator.LinearProgressIndicator
                 android:id="@+id/pbMemUsage"
                 android:layout_width="match_parent"
@@ -395,8 +535,8 @@
                 android:layout_marginTop="12dp"
                 android:orientation="horizontal">
                 <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="手机 Swap" />
-                <TextView android:id="@+id/tvPhoneSwap" style="@style/CardValue"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="手机 swap 已用" />
+                <TextView android:id="@+id/tvPerfSwap" style="@style/CardValue"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
             </LinearLayout>
 
@@ -412,56 +552,6 @@
                 app:trackCornerRadius="4dp"
                 app:trackStopIndicatorSize="0dp"
                 app:trackThickness="6dp" />
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="12dp"
-                android:layout_marginBottom="10dp"
-                android:background="@color/divider" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-                <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="磁盘剩余" />
-                <TextView android:id="@+id/tvDisk" style="@style/CardValue"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-                <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="镜像实际占用" />
-                <TextView android:id="@+id/tvImage" style="@style/CardValue"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-                <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="启动轮数 / A_TRY" />
-                <TextView android:id="@+id/tvBoot" style="@style/CardValue"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-                <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="局域网 IP" />
-                <TextView android:id="@+id/tvNet" style="@style/CardValue"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
-            </LinearLayout>
         </LinearLayout>
 
         <View

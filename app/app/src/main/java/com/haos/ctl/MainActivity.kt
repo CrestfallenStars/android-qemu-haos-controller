@@ -36,6 +36,7 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
     private lateinit var headerBar: View
     private lateinit var headerDivider: View
     private lateinit var bottomNav: View
+    private var backendStarted = false
     private var currentTab = 0
     private var chromeVisible = true
     private var chromeAnimator: ValueAnimator? = null
@@ -86,11 +87,23 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
         selectTab(currentTab)
 
         requestNotificationPermissionIfNeeded()
-        requestTermuxPermissionIfNeeded()
-        HaosService.start(this, false)
-        StatusStore.start()
-        CapabilityStore.refresh()
+        val skipPreflight = intent?.getBooleanExtra(EXTRA_SKIP_PREFLIGHT, false) == true
+        if (skipPreflight && RootShell.preferredMode() == null) {
+            RootShell.setAllowAutoDetectWithoutPreference(true)
+            ensureBackendStarted()
+        } else if (RootShell.preferredMode() != null && skipPreflight) {
+            ensureBackendStarted()
+        }
         checkStartupSetupIfNeeded(savedInstanceState)
+    }
+
+    private fun ensureBackendStarted() {
+        if (!backendStarted) {
+            backendStarted = true
+            HaosService.start(this, false)
+            StatusStore.start()
+            CapabilityStore.refresh()
+        }
     }
 
     private fun checkStartupSetupIfNeeded(savedInstanceState: Bundle?) {
@@ -101,27 +114,105 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
         }
         startupChecked = true
         val skipped = UiPrefs.setupWizardSkipped(this)
+        val preferred = RootShell.preferredMode()
+
+        // First launch / no mode selected yet: open Mode Selection immediately without probing su or RUN_COMMAND
+        if (preferred == null) {
+            startActivity(
+                Intent(this, SetupWizardActivity::class.java)
+                    .putExtra(SetupWizardActivity.EXTRA_FROM_SETTINGS, false)
+                    .putExtra(SetupWizardActivity.EXTRA_START_STEP, SetupWizardActivity.STEP_MODE)
+            )
+            return
+        }
+
         Actions.compute({
-            val mode = RootShell.activeMode()
-            val installStatus = if (mode != TransportMode.UNAVAILABLE) {
-                runCatching { HaosCtl.installStatus() }.getOrNull()
-            } else {
-                null
+            // Verify ONLY the user-chosen mode — never cross-probe the other transport
+            var brokenReason: String? = null
+            val verifiedMode: TransportMode = when (preferred) {
+                TransportMode.ROOT -> {
+                    val ok = RootShell.verifyRoot(timeoutSec = 15, force = true)
+                    if (ok) TransportMode.ROOT else {
+                        brokenReason = "上次选择的「Root 模式」权限验证失败（可能已在 Magisk / KernelSU 中取消授权或 su 不可用），请重新授权或改选非 Root 模式。"
+                        TransportMode.UNAVAILABLE
+                    }
+                }
+                TransportMode.TERMUX_NON_ROOT -> {
+                    val nr = RootShell.nonRoot()
+                    when {
+                        nr == null || !nr.isTermuxInstalled() -> {
+                            brokenReason = "未检测到 Termux，上次选择的「非 Root 模式」无法工作，请重新安装 Termux 或切换启动模式。"
+                            TransportMode.UNAVAILABLE
+                        }
+                        !nr.hasRunCommandPermission() -> {
+                            brokenReason = "Termux RUN_COMMAND 权限已被撤销，请重新授予权限或切换启动模式。"
+                            TransportMode.UNAVAILABLE
+                        }
+                        else -> TransportMode.TERMUX_NON_ROOT
+                    }
+                }
+                TransportMode.UNAVAILABLE -> {
+                    brokenReason = "当前启动模式不可用，请重新选择。"
+                    TransportMode.UNAVAILABLE
+                }
             }
+
+            if (brokenReason != null) {
+                return@compute Triple(
+                    SetupWizardLogic.StartupAction.LAUNCH_WIZARD,
+                    preferred.wireValue,
+                    brokenReason
+                )
+            }
+
+            val installStatus = runCatching { HaosCtl.installStatus() }.getOrNull()
             if (installStatus?.state == "running") {
-                return@compute SetupWizardLogic.StartupAction.RESUME_RUNNING
+                return@compute Triple(SetupWizardLogic.StartupAction.RESUME_RUNNING, null as String?, null as String?)
             }
+
+            // Detect broken allow-external-apps in Non-Root mode even when previously skipped
+            if (verifiedMode == TransportMode.TERMUX_NON_ROOT && installStatus == null) {
+                val nr = RootShell.nonRoot()
+                val hsErr = nr?.lastHandshakeError.orEmpty()
+                if (hsErr.contains("allow-external-apps") || hsErr.contains("执行拒绝") || hsErr.contains("回调超时") || hsErr.contains("未授予")) {
+                    return@compute Triple(
+                        SetupWizardLogic.StartupAction.LAUNCH_WIZARD,
+                        preferred.wireValue,
+                        "Termux 外部调用通道已失效：$hsErr"
+                    )
+                }
+            }
+
             if (skipped) {
-                return@compute SetupWizardLogic.StartupAction.NONE
+                return@compute Triple(SetupWizardLogic.StartupAction.NONE, null as String?, null as String?)
             }
-            val preflight = if (mode != TransportMode.UNAVAILABLE) {
-                runCatching { HaosCtl.installPreflight() }.getOrNull()
-            } else {
-                null
+
+            val preflight = runCatching { HaosCtl.installPreflight() }.getOrNull()
+            if (verifiedMode == TransportMode.TERMUX_NON_ROOT && preflight == null) {
+                val hsErr = RootShell.nonRoot()?.lastHandshakeError.orEmpty()
+                if (hsErr.contains("allow-external-apps") || hsErr.contains("执行拒绝") || hsErr.contains("回调超时") || hsErr.contains("未授予")) {
+                    return@compute Triple(
+                        SetupWizardLogic.StartupAction.LAUNCH_WIZARD,
+                        preferred.wireValue,
+                        "Termux 外部调用通道未就绪：$hsErr"
+                    )
+                }
             }
-            SetupWizardLogic.decideStartupAction(mode, installStatus, preflight, skipped = false)
-        }) { action ->
+
+            val action = SetupWizardLogic.decideStartupAction(
+                mode = verifiedMode,
+                installStatus = installStatus,
+                preflight = preflight,
+                skipped = false,
+                preferredModeSet = true,
+                permissionBroken = false
+            )
+            Triple(action, null as String?, null as String?)
+        }) { (action, brokenMode, brokenReason) ->
             if (isFinishing || isDestroyed) return@compute
+            if (brokenMode == null) {
+                ensureBackendStarted()
+            }
             when (action) {
                 SetupWizardLogic.StartupAction.RESUME_RUNNING -> {
                     startActivity(
@@ -130,27 +221,18 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
                     )
                 }
                 SetupWizardLogic.StartupAction.LAUNCH_WIZARD -> {
-                    startActivity(
-                        Intent(this, SetupWizardActivity::class.java)
-                            .putExtra(SetupWizardActivity.EXTRA_FROM_SETTINGS, false)
-                    )
+                    val wiz = Intent(this, SetupWizardActivity::class.java)
+                        .putExtra(SetupWizardActivity.EXTRA_FROM_SETTINGS, false)
+                    if (brokenMode != null) {
+                        wiz.putExtra(SetupWizardActivity.EXTRA_START_STEP, SetupWizardActivity.STEP_MODE)
+                        wiz.putExtra(SetupWizardActivity.EXTRA_BROKEN_MODE, brokenMode)
+                        wiz.putExtra(SetupWizardActivity.EXTRA_BROKEN_REASON, brokenReason)
+                    } else {
+                        wiz.putExtra(SetupWizardActivity.EXTRA_START_STEP, SetupWizardActivity.STEP_PREFLIGHT)
+                    }
+                    startActivity(wiz)
                 }
                 SetupWizardLogic.StartupAction.NONE -> Unit
-            }
-        }
-    }
-
-    private fun requestTermuxPermissionIfNeeded() {
-        val nr = RootShell.nonRoot() ?: return
-        if (nr.isTermuxInstalled() && !nr.hasRunCommandPermission()) {
-            Actions.compute({ RootShell.hasRoot() }) { rooted ->
-                if (!rooted && !isFinishing && !isDestroyed && !nr.hasRunCommandPermission()) {
-                    ActivityCompat.requestPermissions(
-                        this,
-                        arrayOf(TermuxNonRootTransport.PERM_RUN_COMMAND),
-                        REQ_TERMUX
-                    )
-                }
             }
         }
     }
@@ -244,7 +326,10 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
     override fun onStart() {
         super.onStart()
         StatusStore.addListener(this)
-        StatusStore.refresh()
+        if (RootShell.preferredMode() != null || backendStarted) {
+            ensureBackendStarted()
+            StatusStore.refresh()
+        }
     }
 
     override fun onStop() {
@@ -421,7 +506,6 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
         const val EXTRA_TAB = "tab"
         const val EXTRA_SKIP_PREFLIGHT = "skip_preflight"
         private const val REQ_NOTIF = 1001
-        private const val REQ_TERMUX = 1002
         private const val CHROME_ANIM_MS = 220L
 
         @Volatile

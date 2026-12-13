@@ -46,7 +46,7 @@
             android:text="跳过" />
     </LinearLayout>
 
-    <!-- Compact 4-Step Indicator Strip -->
+    <!-- Compact 5-Step Indicator Strip -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -62,6 +62,17 @@
             android:orientation="horizontal">
 
             <TextView
+                android:id="@+id/tvStep0Label"
+                style="@style/CardLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="1 模式" />
+
+            <TextView
                 android:id="@+id/tvStep1Label"
                 style="@style/CardLabel"
                 android:layout_width="0dp"
@@ -70,7 +81,7 @@
                 android:gravity="center"
                 android:maxLines="1"
                 android:ellipsize="end"
-                android:text="1 体检" />
+                android:text="2 体检" />
 
             <TextView
                 android:id="@+id/tvStep2Label"
@@ -81,7 +92,7 @@
                 android:gravity="center"
                 android:maxLines="1"
                 android:ellipsize="end"
-                android:text="2 镜像" />
+                android:text="3 镜像" />
 
             <TextView
                 android:id="@+id/tvStep3Label"
@@ -92,7 +103,7 @@
                 android:gravity="center"
                 android:maxLines="1"
                 android:ellipsize="end"
-                android:text="3 部署" />
+                android:text="4 部署" />
 
             <TextView
                 android:id="@+id/tvStep4Label"
@@ -103,7 +114,7 @@
                 android:gravity="center"
                 android:maxLines="1"
                 android:ellipsize="end"
-                android:text="4 启动" />
+                android:text="5 启动" />
         </LinearLayout>
 
         <com.google.android.material.progressindicator.LinearProgressIndicator
@@ -112,7 +123,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:max="100"
-            android:progress="25"
+            android:progress="20"
             app:indicatorColor="@color/primary"
             app:indicatorTrackGapSize="0dp"
             app:trackColor="@color/progress_track"
@@ -132,12 +143,382 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- ==================== STEP 1: PREFLIGHT ==================== -->
+        <!-- ==================== STEP 1: LAUNCH MODE & AUTH ==================== -->
+        <ScrollView
+            android:id="@+id/stepModeContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <!-- Broken Permission Environment Banner -->
+                <LinearLayout
+                    android:id="@+id/cardAuthBroken"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:background="@drawable/bg_pill_bad"
+                    android:visibility="gone">
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="当前权限环境已失效"
+                        android:textColor="@color/warn" />
+
+                    <TextView
+                        android:id="@+id/tvAuthBrokenReason"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textSize="12.5sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/warn" />
+                </LinearLayout>
+
+                <!-- Passive Self-Detection Intro Card -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/bg_card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="选择启动模式" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModeRedetect"
+                            style="@style/LinkButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="12.5sp"
+                            android:text="重新检测" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="已自动检测本机可用通道（不触发任何权限弹窗）。请先选择一种运行模式，确认后仅申请该模式所需权限，避免重复或不必要授权。"
+                        android:textSize="12.5sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_secondary" />
+
+                    <TextView
+                        android:id="@+id/tvModeDeviceInfo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textSize="12sp"
+                        android:textColor="@color/text_secondary" />
+                </LinearLayout>
+
+                <!-- Option 1: Root Mode Card -->
+                <LinearLayout
+                    android:id="@+id/cardModeRoot"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/bg_card"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <RadioButton
+                            android:id="@+id/rbModeRoot"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:clickable="false"
+                            android:focusable="false"
+                            android:text="Root 模式（su 直接控制）"
+                            android:textSize="14.5sp" />
+
+                        <TextView
+                            android:id="@+id/tvRootAvailBadge"
+                            style="@style/PillText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:paddingTop="3dp"
+                            android:paddingBottom="3dp"
+                            android:background="@drawable/bg_pill_idle"
+                            android:text="检测中"
+                            android:textColor="@color/text_secondary" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvRootDetectDetail"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="优势：完整功能支持 — 虚拟内存 Swap、OOM 防杀保护、Android 12+ 一键解除子进程限制、开机自启；命令直达延迟最低，无需配置 Termux 外部调用权限。\n不足：设备需已 Root（Magisk / KernelSU / APatch）并授予本应用超级用户权限。"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_secondary" />
+                </LinearLayout>
+
+                <!-- Option 2: Non-Root Mode Card -->
+                <LinearLayout
+                    android:id="@+id/cardModeNonRoot"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/bg_card"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <RadioButton
+                            android:id="@+id/rbModeNonRoot"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:clickable="false"
+                            android:focusable="false"
+                            android:text="非 Root 模式（Termux 桥接）"
+                            android:textSize="14.5sp" />
+
+                        <TextView
+                            android:id="@+id/tvNonRootAvailBadge"
+                            style="@style/PillText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:paddingTop="3dp"
+                            android:paddingBottom="3dp"
+                            android:background="@drawable/bg_pill_idle"
+                            android:text="检测中"
+                            android:textColor="@color/text_secondary" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvNonRootDetectDetail"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="优势：免解锁、免 Root、风险更低；通过 Termux 官方接口与本机鉴权桥接（127.0.0.1）完整运行 QEMU、HAOS 与 mDNS 广播，绝不申请 su 权限。\n不足：无法创建系统 Swap 与 OOM 防杀保护，Android 12+ 需手动在开发者选项关闭子进程限制；首次需授予 RUN_COMMAND 并在 Termux 开启 allow-external-apps。"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_secondary" />
+                </LinearLayout>
+
+                <!-- Contextual: Termux Missing Guide (Mode Step) -->
+                <LinearLayout
+                    android:id="@+id/cardModeTermuxMissing"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/bg_card"
+                    android:visibility="gone">
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="需先安装 Termux" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="请从 F-Droid 或 GitHub Releases 安装 Termux（不要使用已停更的 Google Play 版本）。安装后请先打开一次 Termux 完成初始化，再返回点「重新检测」。"
+                        android:textSize="12.5sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_secondary" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModeFdroid"
+                            style="@style/PrimaryButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="F-Droid 下载" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModeGithub"
+                            style="@style/TonalAccentButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="10dp"
+                            android:text="GitHub 下载" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Contextual: Non-Root 2-Step Auth Checklist (Mode Step) -->
+                <LinearLayout
+                    android:id="@+id/cardModeNonRootGuide"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/bg_card"
+                    android:visibility="gone">
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="非 Root 模式授权准备" />
+
+                    <TextView
+                        android:id="@+id/tvModeNonRootChecklist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textSize="12.5sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_secondary" />
+
+                    <TextView
+                        android:id="@+id/tvModeNonRootCmd"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:padding="10dp"
+                        android:background="@drawable/bg_code_box"
+                        android:fontFamily="monospace"
+                        android:textSize="11sp"
+                        android:textColor="@color/text_primary"
+                        android:textIsSelectable="true" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModeCopyCmd"
+                            style="@style/TonalAccentButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="复制配置命令" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModeOpenTermux"
+                            style="@style/SoftButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="10dp"
+                            android:text="打开 Termux" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Auth Verification Progress / Error Feedback -->
+                <LinearLayout
+                    android:id="@+id/llModeAuthStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:background="@drawable/bg_code_box"
+                    android:visibility="gone">
+
+                    <ProgressBar
+                        android:id="@+id/pbModeAuth"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="4dp"
+                        android:layout_marginBottom="6dp"
+                        android:indeterminate="true"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tvModeAuthMsg"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textSize="12.5sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_primary"
+                        android:textIsSelectable="true" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStepModeConfirm"
+                    style="@style/PrimaryButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="确认模式并继续" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="8dp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- ==================== STEP 2: PREFLIGHT ==================== -->
         <ScrollView
             android:id="@+id/step1Container"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:fillViewport="true">
+            android:fillViewport="true"
+            android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -178,6 +559,15 @@
                             android:background="@drawable/bg_pill_idle"
                             android:text="检测中"
                             android:textColor="@color/text_secondary" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSwitchMode"
+                            style="@style/LinkButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:textSize="12sp"
+                            android:text="切换" />
                     </LinearLayout>
 
                     <TextView

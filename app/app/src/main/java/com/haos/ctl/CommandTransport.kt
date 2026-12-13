@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -90,19 +91,60 @@ interface CommandTransport {
 class RootTransport : CommandTransport {
     override val mode: TransportMode = TransportMode.ROOT
 
+    private val rootCheckLock = Any()
+
     @Volatile
     private var cachedRoot: Boolean? = null
 
-    override fun isAvailable(): Boolean {
-        cachedRoot?.let { return it }
-        val r = raw("id -u", timeoutSec = 8)
-        val ok = r.ok && r.out.trim() == "0"
-        cachedRoot = ok
-        return ok
+    /** Passive check for `su` binary presence without spawning `su` or triggering auth prompts. */
+    fun hasSuBinary(): Boolean {
+        val known = arrayOf(
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/su/bin/su",
+            "/vendor/bin/su",
+            "/data/adb/ksu/bin/su",
+            "/data/adb/ap/bin/su",
+            "/data/adb/magisk"
+        )
+        if (known.any { runCatching { File(it).exists() }.getOrDefault(false) }) {
+            return true
+        }
+        val pathEnv = System.getenv("PATH") ?: return false
+        for (dir in pathEnv.split(':')) {
+            if (dir.isBlank()) continue
+            if (runCatching { File(dir, "su").exists() }.getOrDefault(false)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun cachedAvailable(): Boolean? = cachedRoot
+
+    override fun isAvailable(): Boolean = verify(timeoutSec = 10, force = false)
+
+    /**
+     * Synchronized root verification via `su -c id -u`.
+     * Serialized by [rootCheckLock] so concurrent callers never stack duplicate root prompts.
+     */
+    fun verify(timeoutSec: Long = 30, force: Boolean = false): Boolean {
+        synchronized(rootCheckLock) {
+            if (!force) {
+                cachedRoot?.let { return it }
+            }
+            val r = raw("id -u", timeoutSec = timeoutSec)
+            val ok = r.ok && r.out.trim() == "0"
+            cachedRoot = ok
+            return ok
+        }
     }
 
     fun clearCache() {
-        cachedRoot = null
+        synchronized(rootCheckLock) {
+            cachedRoot = null
+        }
     }
 
     fun raw(cmd: String, stdin: String? = null, timeoutSec: Long = 25): RootShell.Result {
@@ -267,6 +309,24 @@ class TermuxNonRootTransport(private val appContext: Context) : CommandTransport
             PackageManager.PERMISSION_GRANTED
 
     override fun isAvailable(): Boolean = isTermuxInstalled() && hasRunCommandPermission()
+
+    /**
+     * Lightweight non-destructive ping via Termux `RUN_COMMAND` to verify that
+     * `allow-external-apps = true` is active and callbacks return cleanly.
+     */
+    fun pingExternalApps(timeoutSec: Long = 12): RootShell.Result {
+        if (!isTermuxInstalled()) {
+            return RootShell.Result(-1, "", "Termux 未安装（请从 F-Droid 或 GitHub Releases 安装）")
+        }
+        if (!hasRunCommandPermission()) {
+            return RootShell.Result(-1, "", "未授予 com.termux.permission.RUN_COMMAND 权限")
+        }
+        return runTermuxCommand(
+            executablePath = "$TERMUX_USR_BIN/true",
+            arguments = emptyArray(),
+            timeoutSec = timeoutSec
+        )
+    }
 
     /** Returns the device's active Wi-Fi/Ethernet IPv4 address (excluding VPN fake-IP 198.18.0.0/15). */
     fun detectDeviceLanIp(): String? {

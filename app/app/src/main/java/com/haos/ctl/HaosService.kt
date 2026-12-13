@@ -119,6 +119,10 @@ class HaosService : Service(), StatusStore.Listener {
     }
 
     private fun syncKeepAwakeFromConfig() {
+        if (RootShell.preferredMode() == null && RootShell.activeMode() == TransportMode.UNAVAILABLE) {
+            applyWakeLock(true)
+            return
+        }
         Actions.read("读取保活配置", { HaosCtl.configGet() }) { r ->
             val keepAwake = if (r.ok) {
                 runCatching { JSONObject(r.out).optBoolean("keep_awake", true) }.getOrDefault(true)
@@ -130,7 +134,9 @@ class HaosService : Service(), StatusStore.Listener {
     }
 
     private fun bootSequence() {
-        if (RootShell.hasRoot()) {
+        val mode = RootShell.activeMode()
+        if (mode == TransportMode.UNAVAILABLE) return
+        if (mode == TransportMode.ROOT) {
             HaosCtl.swapOn()
             HaosCtl.protectOn()
         }

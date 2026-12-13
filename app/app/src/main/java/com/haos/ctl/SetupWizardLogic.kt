@@ -111,15 +111,47 @@ object SetupWizardLogic {
         }
     }
 
-    /** Determines cold-start wizard routing: auto-resume running install first, else guide if unready. */
+    data class ModeProbe(
+        val suBinaryDetected: Boolean,
+        val rootVerified: Boolean,
+        val termuxInstalled: Boolean,
+        val hasRunCommandPerm: Boolean
+    )
+
+    /** Recommends the best default launch mode based purely on passive detection signals. */
+    fun recommendLaunchMode(probe: ModeProbe, previousMode: TransportMode? = null): TransportMode {
+        if (previousMode == TransportMode.ROOT && (probe.rootVerified || probe.suBinaryDetected)) {
+            return TransportMode.ROOT
+        }
+        if (previousMode == TransportMode.TERMUX_NON_ROOT && probe.termuxInstalled) {
+            return TransportMode.TERMUX_NON_ROOT
+        }
+        return if (probe.rootVerified || probe.suBinaryDetected) {
+            TransportMode.ROOT
+        } else {
+            TransportMode.TERMUX_NON_ROOT
+        }
+    }
+
+    /**
+     * Determines cold-start wizard routing:
+     * 1) Always resume an actively running background install.
+     * 2) Always launch wizard if launch mode is unset or existing permission environment broke (even if skipped).
+     * 3) Otherwise guide unready/fresh environments unless previously skipped.
+     */
     fun decideStartupAction(
         mode: TransportMode,
         installStatus: InstallStatus?,
         preflight: InstallPreflight?,
-        skipped: Boolean
+        skipped: Boolean,
+        preferredModeSet: Boolean = true,
+        permissionBroken: Boolean = false
     ): StartupAction {
         if (installStatus?.state == "running") {
             return StartupAction.RESUME_RUNNING
+        }
+        if (permissionBroken || !preferredModeSet) {
+            return StartupAction.LAUNCH_WIZARD
         }
         if (skipped) return StartupAction.NONE
         if (mode == TransportMode.UNAVAILABLE) return StartupAction.LAUNCH_WIZARD

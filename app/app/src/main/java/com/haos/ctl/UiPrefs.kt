@@ -12,10 +12,16 @@ object UiPrefs {
     private const val KEY_FOLLOW_FONT = "follow_system_font"
     private const val KEY_FONT_GEN = "font_generation"
     private const val KEY_MEMORY_INDICATOR = "show_memory_indicator"
+    private const val KEY_PERF_MONITOR = "show_perf_monitor"
     private const val KEY_FOLLOW_FONT_SCALE = "follow_system_font_scale"
     private const val KEY_FONT_SCALE = "font_scale"
     private const val KEY_FONT_SCALE_CUSTOM = "font_scale_custom"
     private const val KEY_WIZARD_SKIPPED = "setup_wizard_skipped"
+    private const val KEY_LAUNCH_MODE = "launch_mode"
+
+    const val LAUNCH_MODE_UNSET = ""
+    const val LAUNCH_MODE_ROOT = "root"
+    const val LAUNCH_MODE_NON_ROOT = "termux_non_root"
 
     const val MIN_FONT_SCALE = 0.8f
     const val MAX_FONT_SCALE = 1.4f
@@ -104,10 +110,24 @@ object UiPrefs {
         prefs(c).edit().putBoolean(KEY_MEMORY_INDICATOR, show).apply()
     }
 
+    fun showPerfMonitor(c: Context): Boolean =
+        prefs(c).getBoolean(KEY_PERF_MONITOR, true)
+
+    fun setShowPerfMonitor(c: Context, show: Boolean) {
+        prefs(c).edit().putBoolean(KEY_PERF_MONITOR, show).apply()
+    }
+
     fun setupWizardSkipped(c: Context): Boolean =
         prefs(c).getBoolean(KEY_WIZARD_SKIPPED, false)
 
     fun setSetupWizardSkipped(c: Context, skipped: Boolean) {
         prefs(c).edit().putBoolean(KEY_WIZARD_SKIPPED, skipped).apply()
+    }
+
+    fun launchMode(c: Context): String =
+        prefs(c).getString(KEY_LAUNCH_MODE, LAUNCH_MODE_UNSET) ?: LAUNCH_MODE_UNSET
+
+    fun setLaunchMode(c: Context, mode: String) {
+        prefs(c).edit().putString(KEY_LAUNCH_MODE, mode).apply()
     }
 }

@@ -27,10 +27,26 @@
 
                 <TextView
                     style="@style/CardTitle"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="mDNS 服务发现" />
+                    android:text="自动探测 mDNS 服务" />
+
+                <ImageButton
+                    android:id="@+id/btnMdnsHelp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="2dp"
+                    android:padding="8dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_help_outline"
+                    android:tint="@color/text_secondary"
+                    android:contentDescription="mDNS 服务发现说明" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
 
                 <TextView
                     android:id="@+id/tvMdnsHealth"
@@ -49,9 +65,27 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="进入 HAOS 内部枚举 mDNS 广播，找出本机服务（HomeKit 桥、Home Assistant 等），自动补齐缺失的端口转发，更新自动管理块并重载广播。约 1–2 分钟，不重启 QEMU/HA。"
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="自动扫描 HAOS 内部的 HomeKit / Home Assistant 等 mDNS 广播，补齐缺失的端口转发并重载局域网广播。过程不重启 QEMU，手动条目保持不变。"
-                android:textSize="12.5sp"
+                android:text="什么时候用：\n• 新装或更新 HA 集成、Add-on、HomeKit 桥之后；\n• 改了服务端口，或局域网访问不到新服务时；\n• 不确定该补哪些端口时。\n不需要每次启动都点；手动条目不会被覆盖。"
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="限制：只发现主动广播 mDNS 的服务；不广播的自定义端口仍需在「设置 → 端口转发」里手动添加。"
+                android:textSize="11.5sp"
                 android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
 
@@ -125,8 +159,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="来自 hk_mdns.services.txt；如需手工编辑原始表请前往「设置 → 高级设置」。"
+                android:text="来自 hk_mdns.services.txt；下面已把服务类型转成可读名称。原始 TSV 编辑在「高级设置」中。"
                 android:textSize="11.5sp"
+                android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
 
             <LinearLayout

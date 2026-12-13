@@ -313,15 +313,38 @@ def apply_mirror_url(url, mirror):
     return url
 
 
+def resolve_existing_image(paths):
+    """Detect an existing HAOS image from app.config.json, haos.img, or legacy haos_fresh.img."""
+    candidates = []
+    cfg_path = paths.get("cfg_json")
+    if cfg_path and os.path.isfile(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            cfg_img = cfg.get("image")
+            if isinstance(cfg_img, str) and cfg_img.startswith("/"):
+                candidates.append(cfg_img)
+        except Exception:
+            pass
+    candidates.append(paths["img"])
+    candidates.append(os.path.join(paths["h"], "haos_fresh.img"))
+    for p in candidates:
+        if p and os.path.isfile(p):
+            return p
+    return None
+
+
 def run_preflight(paths):
     arch = read_arch()
     sdk = read_android_sdk()
     mode = detect_mode()
     mem_mb = read_mem_total_mb()
     disk_mb = read_disk_free_mb(paths["h"])
-    img_exists = os.path.isfile(paths["img"])
+    existing_img = resolve_existing_image(paths)
+    img_exists = existing_img is not None
+    active_img = existing_img or paths["img"]
     if img_exists:
-        st_img = os.stat(paths["img"])
+        st_img = os.stat(active_img)
         alloc_mb = (getattr(st_img, "st_blocks", 0) * 512) // (1024 * 1024)
         img_mb = alloc_mb if alloc_mb > 0 else (st_img.st_size // (1024 * 1024))
     else:
@@ -467,6 +490,14 @@ def run_preflight(paths):
             "detail": f"{disk_mb} MB 可用（高于 {MIN_DISK_HARD_MB} MB 硬门槛，但低于 {MIN_DISK_REC_MB} MB 推荐值）",
             "fix_hint": "HAOS 完整运行后实际占用约 9–12 GB，建议清理空间至 ≥ 16 GB",
         })
+    elif img_exists and disk_mb >= 1536:
+        checks.append({
+            "id": "disk",
+            "title": "存储剩余空间",
+            "status": "warn",
+            "detail": f"剩余 {disk_mb} MB（可接管现有环境继续运行；如需重新下载镜像需 ≥ {MIN_DISK_HARD_MB} MB）",
+            "fix_hint": "如需备份重装请先清理空间；直接接管现有镜像无需额外大空间",
+        })
     else:
         ready = False
         checks.append({
@@ -483,7 +514,7 @@ def run_preflight(paths):
             "id": "existing",
             "title": "已有安装环境",
             "status": "warn",
-            "detail": f"检测到已有镜像 {paths['img']}（约 {img_mb} MB），不会静默覆盖",
+            "detail": f"检测到已有镜像 {active_img}（约 {img_mb} MB），不会静默覆盖",
             "fix_hint": "请选择：接管现有环境（takeover）、仅更新脚本（scripts_only）或备份旧镜像后重装（backup_reinstall）",
         })
     else:
@@ -502,7 +533,7 @@ def run_preflight(paths):
         "existing_install": img_exists,
         "existing_detail": {
             "image_exists": img_exists,
-            "image_path": paths["img"],
+            "image_path": active_img,
             "image_mb": img_mb,
             "config_exists": cfg_exists,
         },

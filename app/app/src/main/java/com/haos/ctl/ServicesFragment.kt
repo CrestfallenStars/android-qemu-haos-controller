@@ -36,8 +36,28 @@ class ServicesFragment : Fragment(), StatusStore.Listener, ThemeAware {
         tvMdnsHealth = view.findViewById(R.id.tvMdnsHealth)
 
         btnAutoDetect.setOnClickListener { autoDetect() }
+        view.findViewById<View>(R.id.btnMdnsHelp).setOnClickListener { showMdnsHelp() }
         loadTable()
         renderMdnsHealth(StatusStore.latest().status)
+    }
+
+    private fun showMdnsHelp() {
+        alertDialogBuilder()
+            .setTitle("mDNS 局域网发现说明")
+            .setMessage(
+                "什么是 mDNS 服务发现？\n" +
+                    "Home Assistant 运行在 QEMU 虚拟机的独立 NAT 网络中，局域网里的手机、iPad（Apple 家庭）无法直接收到虚拟机内的设备发现广播。\n\n" +
+                    "本功能的作用：\n" +
+                    "• 扫描 HAOS 内部主动广播的 HomeKit 桥、Home Assistant 等服务；\n" +
+                    "• 自动补齐缺失的 QEMU 端口转发并持久化到配置；\n" +
+                    "• 由手机侧 hk_mdns 响应器把这些服务重新广播到局域网。\n\n" +
+                    "使用注意：\n" +
+                    "• 仅在新装/变更 HomeKit 桥、Add-on 或端口后需要运行一次，约耗时 1–2 分钟，不重启 QEMU/HA；\n" +
+                    "• 只会更新自动管理块，你在 TSV 中手工添加的条目会被保留；\n" +
+                    "• 不广播 mDNS 的自定义端口请在「设置 → 端口转发」手动添加。"
+            )
+            .setPositiveButton("知道了", null)
+            .show()
     }
 
     override fun onStart() {
@@ -140,11 +160,11 @@ class ServicesFragment : Fragment(), StatusStore.Listener, ThemeAware {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             top.addView(TextView(ctx).apply {
-                text = ":$port"
+                text = "端口 $port"
                 setTextColor(color(R.color.on_primary_container))
-                setPadding(dp(8), dp(2), dp(8), dp(2))
+                setPadding(dp(9), dp(3), dp(9), dp(3))
                 background = themeDrawable(R.drawable.bg_pill_info)
-                TypographyApplier.styleText(this, weight = 400, baseSp = 12f, monospace = true)
+                TypographyApplier.styleText(this, weight = 500, baseSp = 11.5f)
             })
             card.addView(top)
 
@@ -192,7 +212,7 @@ class ServicesFragment : Fragment(), StatusStore.Listener, ThemeAware {
         btnAutoDetect.isEnabled = false
         pbDetect.visibility = View.VISIBLE
         tvAutoResult.visibility = View.VISIBLE
-        tvAutoResult.text = "自动探测中（约 30–90 秒）…"
+        tvAutoResult.text = "自动探测中（约 1–2 分钟）…"
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

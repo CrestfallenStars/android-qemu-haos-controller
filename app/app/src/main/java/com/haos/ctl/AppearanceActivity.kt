@@ -20,6 +20,7 @@ class AppearanceActivity : BaseActivity() {
     private lateinit var sbFontScale: SeekBar
     private lateinit var tvScaleValue: TextView
     private lateinit var cbMemIndicator: MaterialSwitch
+    private lateinit var cbPerfMonitor: MaterialSwitch
     private var binding = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,6 +33,7 @@ class AppearanceActivity : BaseActivity() {
         sbFontScale = findViewById(R.id.sbFontScale)
         tvScaleValue = findViewById(R.id.tvScaleValue)
         cbMemIndicator = findViewById(R.id.cbMemIndicator)
+        cbPerfMonitor = findViewById(R.id.cbPerfMonitor)
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
 
@@ -43,6 +45,7 @@ class AppearanceActivity : BaseActivity() {
         swFollowFont.isChecked = UiPrefs.followSystemFont(this)
         swFollowScale.isChecked = UiPrefs.followSystemFontScale(this)
         cbMemIndicator.isChecked = UiPrefs.showMemoryIndicator(this)
+        cbPerfMonitor.isChecked = UiPrefs.showPerfMonitor(this)
         updateScaleUi()
         binding = false
 
@@ -94,6 +97,11 @@ class AppearanceActivity : BaseActivity() {
         cbMemIndicator.setOnCheckedChangeListener { _, checked ->
             if (binding) return@setOnCheckedChangeListener
             UiPrefs.setShowMemoryIndicator(this, checked)
+        }
+
+        cbPerfMonitor.setOnCheckedChangeListener { _, checked ->
+            if (binding) return@setOnCheckedChangeListener
+            UiPrefs.setShowPerfMonitor(this, checked)
         }
     }
 
