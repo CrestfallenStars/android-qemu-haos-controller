@@ -17,8 +17,11 @@ import androidx.fragment.app.Fragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 
-class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
+class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.Listener, ThemeAware {
 
+    private lateinit var cardSetupBanner: View
+    private lateinit var tvSetupBannerTitle: TextView
+    private lateinit var tvSetupBannerDesc: TextView
     private lateinit var llDashboardCards: LinearLayout
     private lateinit var cardControl: View
     private lateinit var cardStatus: View
@@ -42,13 +45,25 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
     private lateinit var llChartCpu: View
     private lateinit var llChartQemuMem: View
     private lateinit var llChartHostMem: View
+    private lateinit var llChartSwapPressure: View
+    private lateinit var llChartServiceHealth: View
+    private lateinit var llChartLogActivity: View
+    private lateinit var llChartStorage: View
     private lateinit var tvPerfEmptyHint: View
     private lateinit var tvChartCpuLegend: TextView
     private lateinit var tvChartQemuLegend: TextView
     private lateinit var tvChartHostLegend: TextView
+    private lateinit var tvChartSwapPressureLegend: TextView
+    private lateinit var tvChartServiceHealthLegend: TextView
+    private lateinit var tvChartLogActivityLegend: TextView
+    private lateinit var tvChartStorageLegend: TextView
     private lateinit var chartCpu: PerfChartView
     private lateinit var chartQemuMem: PerfChartView
     private lateinit var chartHostMem: PerfChartView
+    private lateinit var chartSwapPressure: PerfChartView
+    private lateinit var chartServiceHealth: PerfChartView
+    private lateinit var chartLogActivity: PerfChartView
+    private lateinit var chartStorage: PerfChartView
     private lateinit var tvPerfMem: TextView
     private lateinit var tvPerfSwap: TextView
     private lateinit var pbMemUsage: LinearProgressIndicator
@@ -73,6 +88,9 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
     ): View = inflater.inflate(R.layout.fragment_dashboard, container, false)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        cardSetupBanner = view.findViewById(R.id.cardSetupBanner)
+        tvSetupBannerTitle = view.findViewById(R.id.tvSetupBannerTitle)
+        tvSetupBannerDesc = view.findViewById(R.id.tvSetupBannerDesc)
         llDashboardCards = view.findViewById(R.id.llDashboardCards)
         cardControl = view.findViewById(R.id.cardControl)
         cardStatus = view.findViewById(R.id.cardStatus)
@@ -96,13 +114,25 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
         llChartCpu = view.findViewById(R.id.llChartCpu)
         llChartQemuMem = view.findViewById(R.id.llChartQemuMem)
         llChartHostMem = view.findViewById(R.id.llChartHostMem)
+        llChartSwapPressure = view.findViewById(R.id.llChartSwapPressure)
+        llChartServiceHealth = view.findViewById(R.id.llChartServiceHealth)
+        llChartLogActivity = view.findViewById(R.id.llChartLogActivity)
+        llChartStorage = view.findViewById(R.id.llChartStorage)
         tvPerfEmptyHint = view.findViewById(R.id.tvPerfEmptyHint)
         tvChartCpuLegend = view.findViewById(R.id.tvChartCpuLegend)
         tvChartQemuLegend = view.findViewById(R.id.tvChartQemuLegend)
         tvChartHostLegend = view.findViewById(R.id.tvChartHostLegend)
+        tvChartSwapPressureLegend = view.findViewById(R.id.tvChartSwapPressureLegend)
+        tvChartServiceHealthLegend = view.findViewById(R.id.tvChartServiceHealthLegend)
+        tvChartLogActivityLegend = view.findViewById(R.id.tvChartLogActivityLegend)
+        tvChartStorageLegend = view.findViewById(R.id.tvChartStorageLegend)
         chartCpu = view.findViewById(R.id.chartCpu)
         chartQemuMem = view.findViewById(R.id.chartQemuMem)
         chartHostMem = view.findViewById(R.id.chartHostMem)
+        chartSwapPressure = view.findViewById(R.id.chartSwapPressure)
+        chartServiceHealth = view.findViewById(R.id.chartServiceHealth)
+        chartLogActivity = view.findViewById(R.id.chartLogActivity)
+        chartStorage = view.findViewById(R.id.chartStorage)
         tvPerfMem = view.findViewById(R.id.tvPerfMem)
         tvPerfSwap = view.findViewById(R.id.tvPerfSwap)
         pbMemUsage = view.findViewById(R.id.pbMemUsage)
@@ -120,6 +150,16 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
         tvBoot = view.findViewById(R.id.tvBoot)
         tvNet = view.findViewById(R.id.tvNet)
 
+        view.findViewById<View>(R.id.btnDismissSetupBanner).setOnClickListener {
+            SetupStateStore.bannerDismissedThisSession = true
+            cardSetupBanner.visibility = View.GONE
+        }
+        view.findViewById<View>(R.id.btnBannerOpenWizard).setOnClickListener {
+            startActivity(
+                Intent(requireContext(), SetupWizardActivity::class.java)
+                    .putExtra(SetupWizardActivity.EXTRA_FROM_SETTINGS, false)
+            )
+        }
         btnStatusRefresh.setOnClickListener {
             btnStatusRefresh.text = "刷新中…"
             StatusStore.refresh()
@@ -151,25 +191,49 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
     override fun onStart() {
         super.onStart()
         StatusStore.addListener(this)
+        SetupStateStore.addListener(this)
+        SetupStateStore.refresh()
     }
 
     override fun onStop() {
+        SetupStateStore.removeListener(this)
         StatusStore.removeListener(this)
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        if (view != null) render(StatusStore.latest())
+        if (view != null) {
+            render(StatusStore.latest())
+            SetupStateStore.refresh()
+        }
     }
 
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
-        if (!hidden && view != null) render(StatusStore.latest())
+        if (!hidden && view != null) {
+            render(StatusStore.latest())
+            renderSetupBanner(SetupStateStore.latest())
+        }
     }
 
     override fun onStatus(s: StatusStore.Snapshot) {
         if (isAdded && view != null) render(s)
+    }
+
+    override fun onSetupState(s: SetupStateStore.Snapshot) {
+        if (isAdded && view != null) renderSetupBanner(s)
+    }
+
+    private fun renderSetupBanner(s: SetupStateStore.Snapshot) {
+        val show = s.needsSetupBanner && !SetupStateStore.bannerDismissedThisSession
+        if (show) {
+            tvSetupBannerTitle.text = s.bannerTitle
+            tvSetupBannerDesc.text = s.bannerDetail
+            cardSetupBanner.visibility = View.VISIBLE
+        } else {
+            cardSetupBanner.visibility = View.GONE
+        }
     }
 
     override fun onThemeUpdated(palette: ThemePalette) {
@@ -318,11 +382,22 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
         val showCpu = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_CPU)
         val showQemu = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_QEMU_MEM)
         val showHost = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_HOST_MEM)
+        val showSwapP = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_SWAP_PRESSURE)
+        val showHealth = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_SERVICE_HEALTH)
+        val showLog = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_LOG_ACTIVITY)
+        val showStorage = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_STORAGE)
+
         llChartBars.visibility = if (showBars) View.VISIBLE else View.GONE
         llChartCpu.visibility = if (showCpu) View.VISIBLE else View.GONE
         llChartQemuMem.visibility = if (showQemu) View.VISIBLE else View.GONE
         llChartHostMem.visibility = if (showHost) View.VISIBLE else View.GONE
-        tvPerfEmptyHint.visibility = if (!showBars && !showCpu && !showQemu && !showHost) View.VISIBLE else View.GONE
+        llChartSwapPressure.visibility = if (showSwapP) View.VISIBLE else View.GONE
+        llChartServiceHealth.visibility = if (showHealth) View.VISIBLE else View.GONE
+        llChartLogActivity.visibility = if (showLog) View.VISIBLE else View.GONE
+        llChartStorage.visibility = if (showStorage) View.VISIBLE else View.GONE
+
+        val anyChart = showBars || showCpu || showQemu || showHost || showSwapP || showHealth || showLog || showStorage
+        tvPerfEmptyHint.visibility = if (!anyChart) View.VISIBLE else View.GONE
     }
 
     private fun renderPerfCharts(st: Status?) {
@@ -338,21 +413,31 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
         val coralRed = Color.parseColor("#FB7185")
         val emerald = Color.parseColor("#34D399")
         val amber = Color.parseColor("#FBBF24")
+        val violet = Color.parseColor("#A78BFA")
+        val teal = Color.parseColor("#2DD4BF")
 
         if (samples.isEmpty()) {
             tvChartCpuLegend.text = "—"
             tvChartQemuLegend.text = "—"
             tvChartHostLegend.text = "—"
+            tvChartSwapPressureLegend.text = "—"
+            tvChartServiceHealthLegend.text = "—"
+            tvChartLogActivityLegend.text = "—"
+            tvChartStorageLegend.text = "—"
             chartCpu.setData(emptyList(), emptyList(), xScale.windowSec, xScale.stepSec, unit = "%", hardCeiling = 100f)
             chartQemuMem.setData(emptyList(), emptyList(), xScale.windowSec, xScale.stepSec, unit = "MB", hardCeiling = null)
             chartHostMem.setData(emptyList(), emptyList(), xScale.windowSec, xScale.stepSec, unit = "%", hardCeiling = 100f)
+            chartSwapPressure.setData(emptyList(), emptyList(), xScale.windowSec, xScale.stepSec, unit = "%", hardCeiling = 100f)
+            chartServiceHealth.setData(emptyList(), emptyList(), xScale.windowSec, xScale.stepSec, unit = "%", hardCeiling = 100f)
+            chartLogActivity.setData(emptyList(), emptyList(), xScale.windowSec, xScale.stepSec, unit = "KB/m", hardCeiling = null)
+            chartStorage.setData(emptyList(), emptyList(), xScale.windowSec, xScale.stepSec, unit = "MB", hardCeiling = null)
             return
         }
 
         val ts = samples.map { it.atMs }
         val last = samples.last()
 
-        // 1. QEMU CPU % (auto-zoomed Y-axis + real time X-axis + crisp vertices)
+        // 1. QEMU CPU %
         val cpuVals = samples.map { it.cpuPct.toFloat() }
         val cpuNow = last.cpuPct
         val cpuPeak = samples.maxOf { it.cpuPct }
@@ -401,6 +486,70 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
             stepSec = xScale.stepSec,
             unit = "%",
             hardCeiling = 100f
+        )
+
+        // 4. QEMU Swap Pressure % (Swap / (RSS + Swap))
+        val spVals = samples.map { it.qemuSwapPressurePct.toFloat() }
+        tvChartSwapPressureLegend.text = if (st?.qemuRunning == false) {
+            "已停止"
+        } else {
+            "换出占比 ${last.qemuSwapPressurePct}%"
+        }
+        tvChartSwapPressureLegend.setTextColor(
+            if (st?.qemuRunning == false) label else higherIsWorse(last.qemuSwapPressurePct, 35, 60)
+        )
+        chartSwapPressure.setData(
+            timestamps = ts,
+            series = listOf(PerfChartView.Series(spVals, violet, fillArea = true)),
+            windowSec = xScale.windowSec,
+            stepSec = xScale.stepSec,
+            unit = "%",
+            hardCeiling = 100f
+        )
+
+        // 5. HA Service Health & Port Reachability %
+        val healthVals = samples.map { it.serviceHealthPct.toFloat() }
+        val portVals = samples.map { it.portsReachablePct.toFloat() }
+        tvChartServiceHealthLegend.text = "绿 综合 ${last.serviceHealthPct}% · 蓝 端口 ${last.portsReachablePct}%"
+        chartServiceHealth.setData(
+            timestamps = ts,
+            series = listOf(
+                PerfChartView.Series(healthVals, emerald, fillArea = true),
+                PerfChartView.Series(portVals, skyBlue, fillArea = false)
+            ),
+            windowSec = xScale.windowSec,
+            stepSec = xScale.stepSec,
+            unit = "%",
+            hardCeiling = 100f
+        )
+
+        // 6. HAOS Serial Log Activity Rate (KB/min)
+        val logRates = samples.map { it.serialRateKbMin }
+        val peakLog = logRates.maxOrNull() ?: 0f
+        tvChartLogActivityLegend.text = String.format("当前 %.1f · 峰值 %.1f KB/分", last.serialRateKbMin, peakLog)
+        chartLogActivity.setData(
+            timestamps = ts,
+            series = listOf(PerfChartView.Series(logRates, teal, fillArea = true)),
+            windowSec = xScale.windowSec,
+            stepSec = xScale.stepSec,
+            unit = "KB/m",
+            hardCeiling = null
+        )
+
+        // 7. Storage Free vs HAOS Image Size (MB)
+        val freeVals = samples.map { it.diskFreeMb.toFloat() }
+        val imgVals = samples.map { it.imageMb.toFloat() }
+        tvChartStorageLegend.text = "蓝 剩余 ${Labels.gb(last.diskFreeMb)}G · 黄 镜像 ${Labels.gb(last.imageMb)}G"
+        chartStorage.setData(
+            timestamps = ts,
+            series = listOf(
+                PerfChartView.Series(freeVals, skyBlue, fillArea = true),
+                PerfChartView.Series(imgVals, amber, fillArea = false)
+            ),
+            windowSec = xScale.windowSec,
+            stepSec = xScale.stepSec,
+            unit = "MB",
+            hardCeiling = null
         )
     }
 

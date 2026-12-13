@@ -50,6 +50,7 @@ data class ThemePalette(
     val okBg: Int,
     val warn: Int,
     val warnBg: Int,
+    val warnBorder: Int,
     val caution: Int,
     val cautionBg: Int,
     val idleBg: Int,
@@ -87,6 +88,7 @@ data class ThemePalette(
                 okBg = c(R.color.ok_bg),
                 warn = c(R.color.warn),
                 warnBg = c(R.color.warn_bg),
+                warnBorder = c(R.color.warn_border),
                 caution = c(R.color.caution),
                 cautionBg = c(R.color.caution_bg),
                 idleBg = c(R.color.idle_bg),
@@ -123,6 +125,7 @@ data class ThemePalette(
                 okBg = lerpColor(a.okBg, b.okBg, t),
                 warn = lerpColor(a.warn, b.warn, t),
                 warnBg = lerpColor(a.warnBg, b.warnBg, t),
+                warnBorder = lerpColor(a.warnBorder, b.warnBorder, t),
                 caution = lerpColor(a.caution, b.caution, t),
                 cautionBg = lerpColor(a.cautionBg, b.cautionBg, t),
                 idleBg = lerpColor(a.idleBg, b.idleBg, t),
@@ -168,6 +171,7 @@ object ThemeApplier {
         NAV_INDICATOR,
         PILL_OK,
         PILL_BAD,
+        BANNER_WARN,
         PILL_CAUTION,
         PILL_IDLE,
         PILL_INFO,
@@ -303,7 +307,7 @@ object ThemeApplier {
                         if (bg.cornerRadius > 30f * density) BgRole.PILL_INFO else BgRole.NAV_INDICATOR
                     }
                     pal.okBg -> BgRole.PILL_OK
-                    pal.warnBg -> BgRole.PILL_BAD
+                    pal.warnBg -> if (abs(bg.cornerRadius - 14f * density) < 2f * density) BgRole.BANNER_WARN else BgRole.PILL_BAD
                     pal.cautionBg -> BgRole.PILL_CAUTION
                     pal.idleBg -> BgRole.PILL_IDLE
                     else -> BgRole.NONE
@@ -413,6 +417,10 @@ object ThemeApplier {
             BgRole.NAV_INDICATOR -> (v.background?.mutate() as? GradientDrawable)?.setColor(pal.navIndicator)
             BgRole.PILL_OK -> (v.background?.mutate() as? GradientDrawable)?.setColor(pal.okBg)
             BgRole.PILL_BAD -> (v.background?.mutate() as? GradientDrawable)?.setColor(pal.warnBg)
+            BgRole.BANNER_WARN -> (v.background?.mutate() as? GradientDrawable)?.apply {
+                setColor(pal.warnBg)
+                setStroke(stroke1dp, pal.warnBorder)
+            }
             BgRole.PILL_CAUTION -> (v.background?.mutate() as? GradientDrawable)?.setColor(pal.cautionBg)
             BgRole.PILL_IDLE -> (v.background?.mutate() as? GradientDrawable)?.setColor(pal.idleBg)
             BgRole.PILL_INFO -> (v.background?.mutate() as? GradientDrawable)?.setColor(pal.infoBg)

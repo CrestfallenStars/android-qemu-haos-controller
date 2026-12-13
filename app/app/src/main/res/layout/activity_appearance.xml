@@ -355,6 +355,34 @@
                         android:layout_height="wrap_content"
                         android:text="手机内存与 Swap 趋势图"
                         android:textSize="13.5sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swChartSwapPressure"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="QEMU 换出压力占比图（Swap 抖动监测）"
+                        android:textSize="13.5sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swChartServiceHealth"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="HA 服务与端口健康度趋势图"
+                        android:textSize="13.5sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swChartLogActivity"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="HAOS 串口日志活跃速率图（KB/分）"
+                        android:textSize="13.5sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swChartStorage"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="存储余量与镜像占用趋势图"
+                        android:textSize="13.5sp" />
                 </LinearLayout>
             </LinearLayout>
 

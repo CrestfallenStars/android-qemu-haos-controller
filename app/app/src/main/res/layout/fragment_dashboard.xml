@@ -7,11 +7,81 @@
     android:fillViewport="true">
 
     <LinearLayout
-        android:id="@+id/llDashboardCards"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="16dp">
+
+        <!-- Cold-Start Dismissible Pale-Red Setup Guidance Banner (Pinned Top when Unconfigured) -->
+        <LinearLayout
+            android:id="@+id/cardSetupBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="14dp"
+            android:background="@drawable/bg_banner_warn"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/tvSetupBannerTitle"
+                    style="@style/CardTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="尚未完成 HAOS 初始化配置"
+                    android:textColor="@color/warn" />
+
+                <ImageButton
+                    android:id="@+id/btnDismissSetupBanner"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:padding="6dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_close"
+                    android:tint="@color/warn"
+                    android:contentDescription="忽略关闭提示" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvSetupBannerDesc"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:paddingEnd="4dp"
+                android:text="尚未检测到已就绪的 HAOS 环境，请前往「环境安装与修复」完成授权与一键部署。"
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/warn" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBannerOpenWizard"
+                style="@style/DangerButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:minHeight="38dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:textSize="12.5sp"
+                android:text="前往配置向导" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/llDashboardCards"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
         <!-- Hero Control Card -->
         <LinearLayout
@@ -651,6 +721,118 @@
                     android:background="@drawable/bg_chart_dark" />
             </LinearLayout>
 
+            <!-- Chart 5: QEMU Swap Pressure Ratio -->
+            <LinearLayout
+                android:id="@+id/llChartSwapPressure"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+                    <TextView style="@style/CardLabel" android:layout_width="0dp"
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="QEMU 换出压力占比" />
+                    <TextView android:id="@+id/tvChartSwapPressureLegend"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="11.5sp" android:textColor="@color/text_secondary" android:text="—" />
+                </LinearLayout>
+
+                <com.haos.ctl.PerfChartView
+                    android:id="@+id/chartSwapPressure"
+                    android:layout_width="match_parent"
+                    android:layout_height="122dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_chart_dark" />
+            </LinearLayout>
+
+            <!-- Chart 6: HA Service & Port Reachability Health -->
+            <LinearLayout
+                android:id="@+id/llChartServiceHealth"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+                    <TextView style="@style/CardLabel" android:layout_width="0dp"
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="HA 服务与端口健康度" />
+                    <TextView android:id="@+id/tvChartServiceHealthLegend"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="11.5sp" android:textColor="@color/text_secondary" android:text="—" />
+                </LinearLayout>
+
+                <com.haos.ctl.PerfChartView
+                    android:id="@+id/chartServiceHealth"
+                    android:layout_width="match_parent"
+                    android:layout_height="122dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_chart_dark" />
+            </LinearLayout>
+
+            <!-- Chart 7: HAOS Serial Log Throughput (KB/min) -->
+            <LinearLayout
+                android:id="@+id/llChartLogActivity"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+                    <TextView style="@style/CardLabel" android:layout_width="0dp"
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="HAOS 串口日志活跃速率" />
+                    <TextView android:id="@+id/tvChartLogActivityLegend"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="11.5sp" android:textColor="@color/text_secondary" android:text="—" />
+                </LinearLayout>
+
+                <com.haos.ctl.PerfChartView
+                    android:id="@+id/chartLogActivity"
+                    android:layout_width="match_parent"
+                    android:layout_height="122dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_chart_dark" />
+            </LinearLayout>
+
+            <!-- Chart 8: Host Free Storage vs HAOS Image Footprint -->
+            <LinearLayout
+                android:id="@+id/llChartStorage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+                    <TextView style="@style/CardLabel" android:layout_width="0dp"
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="存储余量与镜像占用" />
+                    <TextView android:id="@+id/tvChartStorageLegend"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="11.5sp" android:textColor="@color/text_secondary" android:text="—" />
+                </LinearLayout>
+
+                <com.haos.ctl.PerfChartView
+                    android:id="@+id/chartStorage"
+                    android:layout_width="match_parent"
+                    android:layout_height="122dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_chart_dark" />
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/tvPerfEmptyHint"
                 android:layout_width="match_parent"
@@ -665,5 +847,6 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="8dp" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

@@ -24,6 +24,7 @@
     <color name="ok_bg">#DCFCE7</color>
     <color name="warn">#DC2626</color>
     <color name="warn_bg">#FEE2E2</color>
+    <color name="warn_border">#FCA5A5</color>
     <color name="caution">#B45309</color>
     <color name="caution_bg">#FEF3C7</color>
     <color name="idle_bg">#EEF2F6</color>

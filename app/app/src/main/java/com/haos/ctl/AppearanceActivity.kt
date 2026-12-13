@@ -49,6 +49,10 @@ class AppearanceActivity : BaseActivity() {
     private lateinit var swChartCpu: MaterialSwitch
     private lateinit var swChartQemuMem: MaterialSwitch
     private lateinit var swChartHostMem: MaterialSwitch
+    private lateinit var swChartSwapPressure: MaterialSwitch
+    private lateinit var swChartServiceHealth: MaterialSwitch
+    private lateinit var swChartLogActivity: MaterialSwitch
+    private lateinit var swChartStorage: MaterialSwitch
 
     private val cardItems = mutableListOf<CardItem>()
     private lateinit var cardAdapter: CardOrderAdapter
@@ -74,6 +78,10 @@ class AppearanceActivity : BaseActivity() {
         swChartCpu = findViewById(R.id.swChartCpu)
         swChartQemuMem = findViewById(R.id.swChartQemuMem)
         swChartHostMem = findViewById(R.id.swChartHostMem)
+        swChartSwapPressure = findViewById(R.id.swChartSwapPressure)
+        swChartServiceHealth = findViewById(R.id.swChartServiceHealth)
+        swChartLogActivity = findViewById(R.id.swChartLogActivity)
+        swChartStorage = findViewById(R.id.swChartStorage)
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<View>(R.id.btnResetDashboardCards).setOnClickListener {
@@ -95,6 +103,10 @@ class AppearanceActivity : BaseActivity() {
         swChartCpu.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_CPU)
         swChartQemuMem.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_QEMU_MEM)
         swChartHostMem.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_HOST_MEM)
+        swChartSwapPressure.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_SWAP_PRESSURE)
+        swChartServiceHealth.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_SERVICE_HEALTH)
+        swChartLogActivity.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_LOG_ACTIVITY)
+        swChartStorage.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_STORAGE)
         tvChartXStepValue.text = UiPrefs.perfChartXScale(this).shortLabel
         updateScaleUi()
         setupCardOrderList()
@@ -154,6 +166,10 @@ class AppearanceActivity : BaseActivity() {
         bindChartToggle(swChartCpu, UiPrefs.CHART_CPU)
         bindChartToggle(swChartQemuMem, UiPrefs.CHART_QEMU_MEM)
         bindChartToggle(swChartHostMem, UiPrefs.CHART_HOST_MEM)
+        bindChartToggle(swChartSwapPressure, UiPrefs.CHART_SWAP_PRESSURE)
+        bindChartToggle(swChartServiceHealth, UiPrefs.CHART_SERVICE_HEALTH)
+        bindChartToggle(swChartLogActivity, UiPrefs.CHART_LOG_ACTIVITY)
+        bindChartToggle(swChartStorage, UiPrefs.CHART_STORAGE)
     }
 
     override fun onDestroy() {

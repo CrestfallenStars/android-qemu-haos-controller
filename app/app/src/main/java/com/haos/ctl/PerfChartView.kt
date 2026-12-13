@@ -296,11 +296,13 @@ class PerfChartView @JvmOverloads constructor(
             val minSpan = when (unit) {
                 "%" -> 20f
                 "MB" -> 256f
+                "KB/m" -> 10f
                 else -> 20f
             }
             val step = when (unit) {
                 "%" -> 5f
                 "MB" -> 128f
+                "KB/m" -> 5f
                 else -> 10f
             }
 
@@ -342,6 +344,7 @@ class PerfChartView @JvmOverloads constructor(
                 } else {
                     "${r}M"
                 }
+                "KB/m" -> if (r >= 1000) String.format("%.1fM", r / 1024f) else "${r}K"
                 else -> "$r$unit"
             }
         }

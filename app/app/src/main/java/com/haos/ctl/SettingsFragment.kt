@@ -12,7 +12,7 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import org.json.JSONArray
 import org.json.JSONObject
 
-class SettingsFragment : Fragment() {
+class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
 
     private data class Choice(val label: String, val value: String)
 
@@ -28,6 +28,7 @@ class SettingsFragment : Fragment() {
     private lateinit var cbSshd: MaterialSwitch
     private lateinit var cbResetTry: MaterialSwitch
     private lateinit var tvPortsSummary: TextView
+    private lateinit var tvSetupStatusPill: TextView
     private lateinit var tvSettingsMsg: TextView
 
     private var cfg: JSONObject? = null
@@ -51,6 +52,7 @@ class SettingsFragment : Fragment() {
         cbSshd = view.findViewById(R.id.cbSshd)
         cbResetTry = view.findViewById(R.id.cbResetTry)
         tvPortsSummary = view.findViewById(R.id.tvPortsSummary)
+        tvSetupStatusPill = view.findViewById(R.id.tvSetupStatusPill)
         tvSettingsMsg = view.findViewById(R.id.tvSettingsMsg)
 
         view.findViewById<View>(R.id.btnResetDefaults).setOnClickListener { confirmResetDefaults() }
@@ -79,6 +81,17 @@ class SettingsFragment : Fragment() {
             if (isAdded && getView() != null) applyCapabilities(cap)
         }
         loadConfig()
+        SetupStateStore.refresh()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        SetupStateStore.addListener(this)
+    }
+
+    override fun onStop() {
+        SetupStateStore.removeListener(this)
+        super.onStop()
     }
 
     override fun onResume() {
@@ -87,6 +100,30 @@ class SettingsFragment : Fragment() {
             refreshPortsOnResume = false
             refreshPortsSummary()
         }
+        SetupStateStore.refresh()
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) SetupStateStore.refresh()
+    }
+
+    override fun onSetupState(s: SetupStateStore.Snapshot) {
+        if (!isAdded || view == null) return
+        tvSetupStatusPill.text = s.pillLabel
+        val (bgRes, fgRes) = when (s.health) {
+            SetupStateStore.Health.READY -> R.drawable.bg_pill_ok to R.color.ok
+            SetupStateStore.Health.DEPLOYING -> R.drawable.bg_pill_info to R.color.primary
+            SetupStateStore.Health.NEED_AUTH, SetupStateStore.Health.NOT_INSTALLED -> R.drawable.bg_pill_bad to R.color.warn
+            SetupStateStore.Health.NEED_REPAIR -> R.drawable.bg_pill_caution to R.color.caution
+            SetupStateStore.Health.CHECKING -> R.drawable.bg_pill_idle to R.color.text_secondary
+        }
+        tvSetupStatusPill.background = themeDrawable(bgRes)
+        tvSetupStatusPill.setTextColor(themeColor(fgRes))
+    }
+
+    override fun onThemeUpdated(palette: ThemePalette) {
+        onSetupState(SetupStateStore.latest())
     }
 
     private fun showMsg(msg: String) {

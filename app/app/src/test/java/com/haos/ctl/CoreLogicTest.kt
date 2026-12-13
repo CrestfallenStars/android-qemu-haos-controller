@@ -372,5 +372,24 @@ class CoreLogicTest {
         val zoomedCpu = PerfChartView.computeYRange(listOf(61f, 64f, 62f), "%", 100f)
         assertTrue(zoomedCpu.min >= 40f && zoomedCpu.min < 61f)
         assertTrue(zoomedCpu.max > 64f && zoomedCpu.max <= 85f)
+
+        // SetupStateStore banner & status capsule logic
+        val sUnset = SetupStateStore.resolve(false, TransportMode.UNAVAILABLE, null, null, null)
+        assertEquals(SetupStateStore.Health.NEED_AUTH, sUnset.health)
+        assertTrue(sUnset.needsSetupBanner)
+
+        val pfFresh = InstallPreflight(
+            ok = true, ready = true, existingInstall = false, existingImageMb = 0,
+            mode = TransportMode.ROOT, recommendedMemMb = 2048, recommendedSwapMb = 2048, checks = emptyList()
+        )
+        val sNotInst = SetupStateStore.resolve(true, TransportMode.ROOT, null, pfFresh, null)
+        assertEquals(SetupStateStore.Health.NOT_INSTALLED, sNotInst.health)
+        assertTrue(sNotInst.needsSetupBanner)
+
+        val pfReady = pfFresh.copy(existingInstall = true, existingImageMb = 4000)
+        val sReady = SetupStateStore.resolve(true, TransportMode.ROOT, null, pfReady, null)
+        assertEquals(SetupStateStore.Health.READY, sReady.health)
+        assertEquals(false, sReady.needsSetupBanner)
+        assertEquals("已就绪", sReady.pillLabel)
     }
 }

@@ -38,6 +38,10 @@ object UiPrefs {
     const val CHART_CPU = "cpu"
     const val CHART_QEMU_MEM = "qemu_mem"
     const val CHART_HOST_MEM = "host_mem"
+    const val CHART_SWAP_PRESSURE = "swap_pressure"
+    const val CHART_SERVICE_HEALTH = "service_health"
+    const val CHART_LOG_ACTIVITY = "log_activity"
+    const val CHART_STORAGE = "storage"
 
     /** Supported X-axis grid unit spacings (in seconds) and their matching visible time windows. */
     data class XAxisScale(val stepSec: Int, val windowSec: Int, val label: String, val shortLabel: String)
@@ -197,8 +201,10 @@ object UiPrefs {
         editor.apply()
     }
 
-    fun isPerfChartEnabled(c: Context, chartId: String): Boolean =
-        prefs(c).getBoolean(KEY_CHART_VIS_PREFIX + chartId, true)
+    fun isPerfChartEnabled(c: Context, chartId: String): Boolean {
+        val defaultOn = chartId != CHART_LOG_ACTIVITY && chartId != CHART_STORAGE
+        return prefs(c).getBoolean(KEY_CHART_VIS_PREFIX + chartId, defaultOn)
+    }
 
     fun setPerfChartEnabled(c: Context, chartId: String, enabled: Boolean) {
         prefs(c).edit().putBoolean(KEY_CHART_VIS_PREFIX + chartId, enabled).apply()

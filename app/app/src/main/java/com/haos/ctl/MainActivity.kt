@@ -116,13 +116,18 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
         val skipped = UiPrefs.setupWizardSkipped(this)
         val preferred = RootShell.preferredMode()
 
-        // First launch / no mode selected yet: open Mode Selection immediately without probing su or RUN_COMMAND
+        // First launch / no mode selected yet:
+        // - If the user has never skipped, open Mode Selection immediately without probing su or RUN_COMMAND.
+        // - If the user explicitly skipped, stay on Dashboard so the cold-start pale-red setup banner guides them gently.
         if (preferred == null) {
-            startActivity(
-                Intent(this, SetupWizardActivity::class.java)
-                    .putExtra(SetupWizardActivity.EXTRA_FROM_SETTINGS, false)
-                    .putExtra(SetupWizardActivity.EXTRA_START_STEP, SetupWizardActivity.STEP_MODE)
-            )
+            SetupStateStore.refresh()
+            if (!skipped) {
+                startActivity(
+                    Intent(this, SetupWizardActivity::class.java)
+                        .putExtra(SetupWizardActivity.EXTRA_FROM_SETTINGS, false)
+                        .putExtra(SetupWizardActivity.EXTRA_START_STEP, SetupWizardActivity.STEP_MODE)
+                )
+            }
             return
         }
 
