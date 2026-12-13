@@ -26,6 +26,8 @@ class AdvancedActivity : BaseActivity() {
 
     private lateinit var tvDoctorResult: TextView
     private lateinit var tvBatteryResult: TextView
+    private lateinit var btnShizukuKeepAlive: MaterialButton
+    private lateinit var tvShizukuKeepAliveResult: TextView
     private lateinit var tvPhantomStatus: TextView
     private lateinit var btnPhantomDisable: MaterialButton
     private lateinit var tvMonitorResult: TextView
@@ -58,6 +60,8 @@ class AdvancedActivity : BaseActivity() {
 
         tvDoctorResult = findViewById(R.id.tvDoctorResult)
         tvBatteryResult = findViewById(R.id.tvBatteryResult)
+        btnShizukuKeepAlive = findViewById(R.id.btnShizukuKeepAlive)
+        tvShizukuKeepAliveResult = findViewById(R.id.tvShizukuKeepAliveResult)
         tvPhantomStatus = findViewById(R.id.tvPhantomStatus)
         btnPhantomDisable = findViewById(R.id.btnPhantomDisable)
         tvMonitorResult = findViewById(R.id.tvMonitorResult)
@@ -74,6 +78,7 @@ class AdvancedActivity : BaseActivity() {
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<View>(R.id.btnDoctor).setOnClickListener { doctor() }
         findViewById<View>(R.id.btnBattery).setOnClickListener { requestBattery() }
+        btnShizukuKeepAlive.setOnClickListener { runShizukuKeepAlive() }
         btnPhantomDisable.setOnClickListener { disablePhantomKiller() }
         findViewById<View>(R.id.btnSend).setOnClickListener { sendMonitor() }
         findViewById<View>(R.id.btnLoadTable).setOnClickListener { loadServicesTable() }
@@ -91,6 +96,7 @@ class AdvancedActivity : BaseActivity() {
         loadServicesTable()
         loadDiskInfo()
         loadPhantomStatus()
+        updateShizukuKeepAliveButton()
 
         val sp = findViewById<Spinner>(R.id.spCommonCmd)
         val labels = mutableListOf("选择常用命令…")
@@ -139,6 +145,36 @@ class AdvancedActivity : BaseActivity() {
         }
     }
 
+    private fun updateShizukuKeepAliveButton() {
+        // Strictly gated to Android 11+ Non-Root mode when Shizuku is installed/ready
+        if (!ShizukuHelper.isSystemSupported() || RootShell.activeMode() == TransportMode.ROOT) {
+            btnShizukuKeepAlive.visibility = View.GONE
+            return
+        }
+        val st = ShizukuHelper.probeState(this)
+        if (st == ShizukuHelper.State.READY) {
+            btnShizukuKeepAlive.visibility = View.VISIBLE
+            btnShizukuKeepAlive.isEnabled = true
+            btnShizukuKeepAlive.text = "通过 Shizuku 一键双白名单（本应用 + Termux）与活跃保活"
+        } else {
+            btnShizukuKeepAlive.visibility = View.GONE
+        }
+    }
+
+    private fun runShizukuKeepAlive() {
+        btnShizukuKeepAlive.isEnabled = false
+        tvShizukuKeepAliveResult.visibility = View.VISIBLE
+        tvShizukuKeepAliveResult.text = "正在通过 Shizuku 执行双白名单与活跃保活…"
+        val appCtx = applicationContext
+        Actions.compute({
+            ShizukuHelper.optimizeKeepAlive(appCtx)
+        }) { r ->
+            if (isFinishing || isDestroyed) return@compute
+            btnShizukuKeepAlive.isEnabled = true
+            tvShizukuKeepAliveResult.text = r.text().ifBlank { if (r.ok) "已完成" else "执行失败 rc=${r.code}" }
+        }
+    }
+
     private fun loadPhantomStatus() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             tvPhantomStatus.text = "当前为 Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}），不受 Android 12+ 幽灵进程限制影响。"
@@ -147,27 +183,24 @@ class AdvancedActivity : BaseActivity() {
             return
         }
         tvPhantomStatus.text = "正在检测 Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）子进程限制…"
-        CapabilityStore.refresh { cap ->
-            if (!isFinishing && !isDestroyed && !cap.phantomDisable) {
-                btnPhantomDisable.isEnabled = false
-                btnPhantomDisable.text = "一键解除需 Root 权限"
-            }
-        }
-        Actions.read("检测幽灵进程限制", { HaosCtl.phantomStatus() }) { r ->
+        val useShizuku = RootShell.activeMode() != TransportMode.ROOT && ShizukuHelper.isReady(this)
+        val appCtx = applicationContext
+        Actions.read("检测幽灵进程限制", {
+            if (useShizuku) ShizukuHelper.phantomStatusJson(appCtx) else HaosCtl.phantomStatus()
+        }) { r ->
             if (isFinishing || isDestroyed) return@read
             if (!r.ok) {
-                val nonRoot = CapabilityStore.latest()?.phantomDisable == false ||
-                    RootShell.activeMode() != TransportMode.ROOT
+                val nonRoot = RootShell.activeMode() != TransportMode.ROOT
                 if (nonRoot) {
                     val hint = if (Build.VERSION.SDK_INT >= 34) {
-                        "当前为非 Root 模式：请前往「系统设置 → 开发者选项 → 停用子进程限制」手动开启，避免后台强杀 QEMU。"
+                        "当前为非 Root 模式：可在「环境安装与修复」中授权 Shizuku 一键解除，或前往「系统设置 → 开发者选项 → 停用子进程限制」手动开启。"
                     } else {
-                        "当前为非 Root 模式（Android ${Build.VERSION.RELEASE}）：无法在机内直接修改系统配置；如后台被杀，建议通过电脑 ADB 执行一次解除限制。"
+                        "当前为非 Root 模式（Android ${Build.VERSION.RELEASE}）：可在「环境安装与修复」中授权 Shizuku（无线调试）一键解除，或通过电脑 ADB 执行一次解除限制。"
                     }
                     tvPhantomStatus.text = hint
                     tvPhantomStatus.setTextColor(color(R.color.caution))
                     btnPhantomDisable.isEnabled = false
-                    btnPhantomDisable.text = "一键解除需 Root 权限"
+                    btnPhantomDisable.text = "一键解除需 Root 或 Shizuku（Android 11+）"
                 } else {
                     tvPhantomStatus.text = "检测失败 rc=${r.code}（请确认已授予 root 权限）"
                     tvPhantomStatus.setTextColor(color(R.color.caution))
@@ -178,31 +211,38 @@ class AdvancedActivity : BaseActivity() {
             val disabled = obj?.optBoolean("disabled", false) ?: false
             val known = obj?.optBoolean("known", true) ?: true
             if (disabled) {
-                tvPhantomStatus.text = "已解除限制（Android ${Build.VERSION.RELEASE}，QEMU 后台子进程不会被系统强杀）。"
+                val via = if (useShizuku) "（Shizuku 校验）" else ""
+                tvPhantomStatus.text = "已解除限制$via（Android ${Build.VERSION.RELEASE}，QEMU 后台子进程不会被系统强杀）。"
                 tvPhantomStatus.setTextColor(color(R.color.ok))
-                btnPhantomDisable.text = "重新应用解除限制"
+                btnPhantomDisable.isEnabled = true
+                btnPhantomDisable.text = if (useShizuku) "通过 Shizuku 重新应用解除限制" else "重新应用解除限制"
             } else if (!known) {
                 val hint = if (Build.VERSION.SDK_INT >= 34) {
-                    "当前为非 Root 模式：请前往「系统设置 → 开发者选项 → 停用子进程限制」手动开启，避免后台强杀 QEMU。"
+                    "当前为非 Root 模式：可在「环境安装与修复」中授权 Shizuku 一键解除，或前往「系统设置 → 开发者选项 → 停用子进程限制」手动开启。"
                 } else {
-                    "当前为非 Root 模式（Android ${Build.VERSION.RELEASE}）：无法在机内直接修改系统配置；如后台被杀，建议通过电脑 ADB 执行一次解除限制。"
+                    "当前为非 Root 模式（Android ${Build.VERSION.RELEASE}）：可在「环境安装与修复」中授权 Shizuku（无线调试）一键解除，或通过电脑 ADB 执行一次解除限制。"
                 }
                 tvPhantomStatus.text = hint
                 tvPhantomStatus.setTextColor(color(R.color.caution))
                 btnPhantomDisable.isEnabled = false
-                btnPhantomDisable.text = "一键解除需 Root 权限"
+                btnPhantomDisable.text = "一键解除需 Root 或 Shizuku（Android 11+）"
             } else {
                 tvPhantomStatus.text = "未解除限制：Android 12+ 可能会强杀 Termux 内的 QEMU 进程，建议点击下方按钮一键解除。"
                 tvPhantomStatus.setTextColor(color(R.color.warn))
-                btnPhantomDisable.text = "一键解除子进程限制（Android 12+）"
+                btnPhantomDisable.isEnabled = true
+                btnPhantomDisable.text = if (useShizuku) "通过 Shizuku 一键解除子进程限制" else "一键解除子进程限制（Android 12+）"
             }
         }
     }
 
     private fun disablePhantomKiller() {
         btnPhantomDisable.isEnabled = false
-        tvPhantomStatus.text = "正在写入系统配置…"
-        val started = Actions.run("解除幽灵进程限制", { HaosCtl.phantomDisable() }) { r ->
+        val useShizuku = RootShell.activeMode() != TransportMode.ROOT && ShizukuHelper.isReady(this)
+        tvPhantomStatus.text = if (useShizuku) "正在通过 Shizuku 写入系统配置…" else "正在写入系统配置…"
+        val appCtx = applicationContext
+        val started = Actions.run("解除幽灵进程限制", {
+            if (useShizuku) ShizukuHelper.disablePhantomKiller(appCtx) else HaosCtl.phantomDisable()
+        }) { r ->
             if (isFinishing || isDestroyed) return@run
             btnPhantomDisable.isEnabled = true
             if (r.ok) {

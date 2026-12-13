@@ -34,6 +34,7 @@ import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import rikka.shizuku.Shizuku
 
 /**
  * 5-step visual one-click setup & repair wizard backed by contract v3.1:
@@ -62,6 +63,10 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     private lateinit var cardAuthBroken: View
     private lateinit var tvAuthBrokenReason: TextView
     private lateinit var tvModeDeviceInfo: TextView
+    private lateinit var tvTermuxPrereqBadge: TextView
+    private lateinit var tvTermuxPrereqDesc: TextView
+    private lateinit var llTermuxPrereqDownload: View
+    private lateinit var btnPrereqOpenTermux: MaterialButton
     private lateinit var cardModeRoot: View
     private lateinit var rbModeRoot: RadioButton
     private lateinit var tvRootAvailBadge: TextView
@@ -70,6 +75,11 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     private lateinit var rbModeNonRoot: RadioButton
     private lateinit var tvNonRootAvailBadge: TextView
     private lateinit var tvNonRootDetectDetail: TextView
+    private lateinit var cardModeShizuku: View
+    private lateinit var tvModeShizukuBadge: TextView
+    private lateinit var tvModeShizukuDesc: TextView
+    private lateinit var btnModeShizukuAction: MaterialButton
+    private lateinit var tvModeShizukuResult: TextView
     private lateinit var cardModeTermuxMissing: View
     private lateinit var cardModeNonRootGuide: View
     private lateinit var cbModeTermuxCmdDone: CheckBox
@@ -148,7 +158,22 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     private var lastModeProbe: SetupWizardLogic.ModeProbe? = null
     private var nonRootCmdConfirmed = false
     private var modeAuthorizing = false
+    private var shizukuRunningAction = false
     private var pendingContinueAfterTermuxPerm = false
+
+    private val shizukuPermListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode != REQ_SHIZUKU_PERM || isFinishing || isDestroyed) return@OnRequestPermissionResultListener
+        runOnUiThread {
+            if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                executeShizukuOptimizations()
+            } else {
+                shizukuRunningAction = false
+                tvModeShizukuResult.visibility = View.VISIBLE
+                tvModeShizukuResult.text = "未授予 Shizuku 权限，你仍可正常使用标准非 Root 模式。"
+                lastModeProbe?.let { renderModeSelectionUi(it) }
+            }
+        }
+    }
 
     private var preflight: InstallPreflight? = null
     private var capabilities: CapabilitySet? = null
@@ -256,6 +281,9 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     override fun onStart() {
         super.onStart()
         StatusStore.addListener(this)
+        if (ShizukuHelper.isSystemSupported()) {
+            runCatching { Shizuku.addRequestPermissionResultListener(shizukuPermListener) }
+        }
         if (currentStep == STEP_MODE && !modeAuthorizing) {
             runPassiveModeProbe(initialSelection = false)
         } else if (currentStep == STEP_DEPLOY) {
@@ -266,6 +294,9 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     }
 
     override fun onStop() {
+        if (ShizukuHelper.isSystemSupported()) {
+            runCatching { Shizuku.removeRequestPermissionResultListener(shizukuPermListener) }
+        }
         stopInstallPolling()
         stopBootPolling()
         StatusStore.removeListener(this)
@@ -345,6 +376,10 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         cardAuthBroken = findViewById(R.id.cardAuthBroken)
         tvAuthBrokenReason = findViewById(R.id.tvAuthBrokenReason)
         tvModeDeviceInfo = findViewById(R.id.tvModeDeviceInfo)
+        tvTermuxPrereqBadge = findViewById(R.id.tvTermuxPrereqBadge)
+        tvTermuxPrereqDesc = findViewById(R.id.tvTermuxPrereqDesc)
+        llTermuxPrereqDownload = findViewById(R.id.llTermuxPrereqDownload)
+        btnPrereqOpenTermux = findViewById(R.id.btnPrereqOpenTermux)
         cardModeRoot = findViewById(R.id.cardModeRoot)
         rbModeRoot = findViewById(R.id.rbModeRoot)
         tvRootAvailBadge = findViewById(R.id.tvRootAvailBadge)
@@ -353,6 +388,11 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         rbModeNonRoot = findViewById(R.id.rbModeNonRoot)
         tvNonRootAvailBadge = findViewById(R.id.tvNonRootAvailBadge)
         tvNonRootDetectDetail = findViewById(R.id.tvNonRootDetectDetail)
+        cardModeShizuku = findViewById(R.id.cardModeShizuku)
+        tvModeShizukuBadge = findViewById(R.id.tvModeShizukuBadge)
+        tvModeShizukuDesc = findViewById(R.id.tvModeShizukuDesc)
+        btnModeShizukuAction = findViewById(R.id.btnModeShizukuAction)
+        tvModeShizukuResult = findViewById(R.id.tvModeShizukuResult)
         cardModeTermuxMissing = findViewById(R.id.cardModeTermuxMissing)
         cardModeNonRootGuide = findViewById(R.id.cardModeNonRootGuide)
         cbModeTermuxCmdDone = findViewById(R.id.cbModeTermuxCmdDone)
@@ -460,6 +500,14 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 runPassiveModeProbe(initialSelection = false)
             }
         }
+        findViewById<View>(R.id.btnPrereqFdroid).setOnClickListener {
+            openUrl("https://f-droid.org/packages/com.termux/")
+        }
+        findViewById<View>(R.id.btnPrereqGithub).setOnClickListener {
+            openUrl("https://github.com/termux/termux-app/releases")
+        }
+        btnPrereqOpenTermux.setOnClickListener { openTermuxApp() }
+        btnModeShizukuAction.setOnClickListener { handleShizukuActionClick() }
         cardModeRoot.setOnClickListener {
             if (!modeAuthorizing) selectLaunchMode(TransportMode.ROOT)
         }
@@ -704,19 +752,48 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         rbModeRoot.isChecked = rootSelected
         rbModeNonRoot.isChecked = !rootSelected
 
+        // Mandatory Termux Prerequisite Card (applies to BOTH Root & Non-Root!)
+        if (probe.termuxInstalled) {
+            tvTermuxPrereqBadge.text = "已安装"
+            tvTermuxPrereqBadge.background = themeDrawable(R.drawable.bg_pill_ok)
+            tvTermuxPrereqBadge.setTextColor(themeColor(R.color.ok))
+            tvTermuxPrereqDesc.text =
+                "无论选择 Root 模式还是非 Root 模式，本应用均依赖 Termux 提供 QEMU、UEFI 固件与后台运行环境。已检测到 Termux；若刚安装尚未打开过，请先打开一次完成初始化。"
+            llTermuxPrereqDownload.visibility = View.GONE
+            btnPrereqOpenTermux.visibility = View.VISIBLE
+        } else {
+            tvTermuxPrereqBadge.text = "未安装 · 必需"
+            tvTermuxPrereqBadge.background = themeDrawable(R.drawable.bg_pill_bad)
+            tvTermuxPrereqBadge.setTextColor(themeColor(R.color.warn))
+            tvTermuxPrereqDesc.text =
+                "无论选择 Root 模式还是非 Root 模式，本应用都必须依赖 Termux 才能运行 QEMU / HAOS。请先从 F-Droid 或 GitHub Releases 安装 Termux（不要用已停更的 Google Play 版），安装后打开一次再点「重新检测」。"
+            llTermuxPrereqDownload.visibility = View.VISIBLE
+            btnPrereqOpenTermux.visibility = View.GONE
+        }
+
         // Root card availability badge & passive detail
         when {
+            !probe.termuxInstalled -> {
+                tvRootAvailBadge.text = "需先装 Termux"
+                tvRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_caution)
+                tvRootAvailBadge.setTextColor(themeColor(R.color.caution))
+                tvRootDetectDetail.text = if (probe.suBinaryDetected || probe.rootVerified) {
+                    "自检状态：检测到系统 su，但缺少必需的 Termux 运行环境；请先完成上方 Termux 安装。"
+                } else {
+                    "自检状态：未检测到 su 且未安装 Termux。"
+                }
+            }
             probe.rootVerified -> {
                 tvRootAvailBadge.text = "已授权 · 推荐"
                 tvRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_ok)
                 tvRootAvailBadge.setTextColor(themeColor(R.color.ok))
-                tvRootDetectDetail.text = "自检状态：已获得 Root 权限，无需再次弹窗，点击下方按钮即可直接进入体检。"
+                tvRootDetectDetail.text = "自检状态：Termux 已就绪且已获得 Root 权限，无需再次弹窗，点击下方按钮即可继续。"
             }
             probe.suBinaryDetected -> {
                 tvRootAvailBadge.text = "可用 · 推荐"
                 tvRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_info)
                 tvRootAvailBadge.setTextColor(themeColor(R.color.primary))
-                tvRootDetectDetail.text = "自检状态：检测到系统 su，点击下方按钮后将请求一次 Root 授权并等待你确认。"
+                tvRootDetectDetail.text = "自检状态：检测到系统 su 且 Termux 已安装；确认后将请求一次 Root 授权并校验 Termux 初始化状态。"
             }
             else -> {
                 tvRootAvailBadge.text = "未检测到 su"
@@ -729,28 +806,30 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         // Non-Root card availability badge & passive detail
         when {
             !probe.termuxInstalled -> {
-                tvNonRootAvailBadge.text = "需安装 Termux"
+                tvNonRootAvailBadge.text = "需先装 Termux"
                 tvNonRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_caution)
                 tvNonRootAvailBadge.setTextColor(themeColor(R.color.caution))
-                tvNonRootDetectDetail.text = "自检状态：未检测到 Termux，选择此模式后请先通过下方链接安装并打开一次 Termux。"
+                tvNonRootDetectDetail.text = "自检状态：未检测到 Termux，请先在上方「必需前置环境」完成安装并打开一次。"
             }
             probe.hasRunCommandPerm -> {
                 tvNonRootAvailBadge.text = "已授权 · 可用"
                 tvNonRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_ok)
                 tvNonRootAvailBadge.setTextColor(themeColor(R.color.ok))
-                tvNonRootDetectDetail.text = "自检状态：已安装 Termux 且已授予 RUN_COMMAND 权限；点击下方按钮验证外部调用通道即可继续。"
+                tvNonRootDetectDetail.text = "自检状态：已安装 Termux 且已授予 RUN_COMMAND 权限；确认 Termux 已开启外部调用后即可校验通信。"
             }
             else -> {
-                tvNonRootAvailBadge.text = "可用（需授权）"
+                tvNonRootAvailBadge.text = "可用（需配置）"
                 tvNonRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_info)
                 tvNonRootAvailBadge.setTextColor(themeColor(R.color.primary))
-                tvNonRootDetectDetail.text = "自检状态：已安装 Termux，选择后需授予 RUN_COMMAND 权限并开启 allow-external-apps。"
+                tvNonRootDetectDetail.text = "自检状态：已安装 Termux；请按下方顺序先在 Termux 开启外部调用，再弹窗授予 RUN_COMMAND 权限。"
             }
         }
 
-        // Contextual Termux setup cards: ONLY shown when Non-Root mode is selected
+        // Contextual cards when Non-Root mode is selected
+        cardModeTermuxMissing.visibility = View.GONE
         if (!rootSelected) {
-            cardModeTermuxMissing.visibility = if (probe.termuxInstalled) View.GONE else View.VISIBLE
+            cardModeShizuku.visibility = View.VISIBLE
+            renderModeShizukuCard()
             cardModeNonRootGuide.visibility = if (probe.termuxInstalled) View.VISIBLE else View.GONE
             if (probe.termuxInstalled) {
                 tvModeNonRootChecklist.text = when {
@@ -763,11 +842,120 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 }
             }
         } else {
-            cardModeTermuxMissing.visibility = View.GONE
+            cardModeShizuku.visibility = View.GONE
             cardModeNonRootGuide.visibility = View.GONE
         }
 
         updateModeConfirmCta()
+    }
+
+    private fun renderModeShizukuCard() {
+        val st = ShizukuHelper.probeState(this)
+        when (st) {
+            ShizukuHelper.State.UNSUPPORTED_OS -> {
+                tvModeShizukuBadge.text = "仅限 Android 11+"
+                tvModeShizukuBadge.background = themeDrawable(R.drawable.bg_pill_idle)
+                tvModeShizukuBadge.setTextColor(themeColor(R.color.text_secondary))
+                tvModeShizukuDesc.text =
+                    "当前为 Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}），系统不支持免电脑原生无线调试配对，已关闭此可选项。标准非 Root 模式不受影响。"
+                btnModeShizukuAction.isEnabled = false
+                btnModeShizukuAction.alpha = 0.45f
+                btnModeShizukuAction.text = "当前系统不支持（需 Android 11+）"
+            }
+            ShizukuHelper.State.NOT_INSTALLED -> {
+                tvModeShizukuBadge.text = "可选 · 未安装"
+                tvModeShizukuBadge.background = themeDrawable(R.drawable.bg_pill_idle)
+                tvModeShizukuBadge.setTextColor(themeColor(R.color.text_secondary))
+                tvModeShizukuDesc.text =
+                    "可选增强（兼容 Shizuku / Shizuku-Next / Shizuku+）：利用 Android 11+ 原生无线调试，可一键自动授予 RUN_COMMAND 与通知权限、同时将本应用与 Termux 加入省电白名单并设为 active 档位，以及 Android 12+ 一键解除幽灵进程限制。不装也可正常使用。"
+                btnModeShizukuAction.isEnabled = !shizukuRunningAction
+                btnModeShizukuAction.alpha = 1f
+                btnModeShizukuAction.text = "获取 Shizuku（可选）"
+            }
+            ShizukuHelper.State.NOT_RUNNING -> {
+                tvModeShizukuBadge.text = "已安装 · 未启动"
+                tvModeShizukuBadge.background = themeDrawable(R.drawable.bg_pill_caution)
+                tvModeShizukuBadge.setTextColor(themeColor(R.color.caution))
+                tvModeShizukuDesc.text =
+                    "检测到已安装 Shizuku，但服务尚未启动。请打开 Shizuku 通过「无线调试」启动后，返回点「重新检测」即可一键完成双白名单保活、自动授权与解除幽灵进程限制。"
+                btnModeShizukuAction.isEnabled = !shizukuRunningAction
+                btnModeShizukuAction.alpha = 1f
+                btnModeShizukuAction.text = "打开 Shizuku 启动服务"
+            }
+            ShizukuHelper.State.NEED_PERMISSION -> {
+                tvModeShizukuBadge.text = "可用 · 待授权"
+                tvModeShizukuBadge.background = themeDrawable(R.drawable.bg_pill_info)
+                tvModeShizukuBadge.setTextColor(themeColor(R.color.primary))
+                tvModeShizukuDesc.text =
+                    "Shizuku 服务正在运行。点击下方授权后将一键执行：① 自动授予 RUN_COMMAND 与通知权限；② 将本应用与 Termux 同时加入省电白名单并设为 active 活跃档位；③ Android 12+ 自动解除幽灵进程限制。"
+                btnModeShizukuAction.isEnabled = !shizukuRunningAction
+                btnModeShizukuAction.alpha = if (shizukuRunningAction) 0.55f else 1f
+                btnModeShizukuAction.text = if (shizukuRunningAction) "正在执行 Shizuku 优化…" else "授权 Shizuku 并一键优化"
+            }
+            ShizukuHelper.State.READY -> {
+                tvModeShizukuBadge.text = "已就绪"
+                tvModeShizukuBadge.background = themeDrawable(R.drawable.bg_pill_ok)
+                tvModeShizukuBadge.setTextColor(themeColor(R.color.ok))
+                tvModeShizukuDesc.text =
+                    "Shizuku 已授权就绪！点击下方按钮即可一键自动授予 RUN_COMMAND / 通知权限、配置本应用 + Termux 双省电白名单与活跃保活，并在 Android 12+ 上解除幽灵进程限制。"
+                btnModeShizukuAction.isEnabled = !shizukuRunningAction
+                btnModeShizukuAction.alpha = if (shizukuRunningAction) 0.55f else 1f
+                btnModeShizukuAction.text = if (shizukuRunningAction) "正在执行 Shizuku 优化…" else "一键执行权限授予与保活优化"
+            }
+        }
+    }
+
+    private fun handleShizukuActionClick() {
+        if (shizukuRunningAction) return
+        when (ShizukuHelper.probeState(this)) {
+            ShizukuHelper.State.UNSUPPORTED_OS -> Unit
+            ShizukuHelper.State.NOT_INSTALLED -> openUrl(ShizukuHelper.SHIZUKU_DOWNLOAD_URL)
+            ShizukuHelper.State.NOT_RUNNING -> {
+                val launch = packageManager.getLaunchIntentForPackage(ShizukuHelper.SHIZUKU_PKG)
+                if (launch != null) {
+                    startActivity(launch)
+                } else {
+                    openUrl(ShizukuHelper.SHIZUKU_DOWNLOAD_URL)
+                }
+            }
+            ShizukuHelper.State.NEED_PERMISSION -> {
+                shizukuRunningAction = true
+                renderModeShizukuCard()
+                if (!ShizukuHelper.requestPermission(REQ_SHIZUKU_PERM)) {
+                    shizukuRunningAction = false
+                    tvModeShizukuResult.visibility = View.VISIBLE
+                    tvModeShizukuResult.text = "无法拉起 Shizuku 授权弹窗，请确认 Shizuku 服务正常运行。"
+                    renderModeShizukuCard()
+                }
+            }
+            ShizukuHelper.State.READY -> executeShizukuOptimizations()
+        }
+    }
+
+    private fun executeShizukuOptimizations() {
+        shizukuRunningAction = true
+        renderModeShizukuCard()
+        tvModeShizukuResult.visibility = View.VISIBLE
+        tvModeShizukuResult.text = "正在通过 Shizuku 执行自动授权与保活加固…"
+        val appCtx = applicationContext
+        Actions.compute({
+            ShizukuHelper.runAllNonRootOptimizations(appCtx)
+        }) { res ->
+            if (isFinishing || isDestroyed) return@compute
+            shizukuRunningAction = false
+            tvModeShizukuResult.visibility = View.VISIBLE
+            tvModeShizukuResult.text = res.text().ifBlank { if (res.ok) "Shizuku 优化已完成" else "执行失败 rc=${res.code}" }
+            runPassiveModeProbe(initialSelection = false)
+        }
+    }
+
+    private fun openTermuxApp() {
+        val launch = packageManager.getLaunchIntentForPackage(TermuxNonRootTransport.TERMUX_PKG)
+        if (launch != null) {
+            startActivity(launch)
+        } else {
+            Toast.makeText(this, "未安装 Termux", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun updateModeConfirmCta() {
@@ -778,18 +966,21 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             btnStepModeConfirm.text = "正在等待权限确认…"
             return
         }
+        if (probe?.termuxInstalled != true) {
+            btnStepModeConfirm.isEnabled = false
+            btnStepModeConfirm.alpha = 0.45f
+            btnStepModeConfirm.text = "请先安装 Termux 后重新检测"
+            return
+        }
         if (selectedLaunchMode == TransportMode.ROOT) {
             btnStepModeConfirm.isEnabled = true
             btnStepModeConfirm.text = when {
-                probe?.rootVerified == true -> "使用 Root 模式并继续体检"
-                probe?.suBinaryDetected == true -> "请求 Root 授权并继续"
+                probe.rootVerified -> "使用 Root 模式并继续体检"
+                probe.suBinaryDetected -> "请求 Root 授权并继续"
                 else -> "尝试验证 Root 授权并继续"
             }
         } else {
-            if (probe?.termuxInstalled != true) {
-                btnStepModeConfirm.isEnabled = false
-                btnStepModeConfirm.text = "请先安装 Termux 后重新检测"
-            } else if (!nonRootCmdConfirmed) {
+            if (!nonRootCmdConfirmed) {
                 btnStepModeConfirm.isEnabled = false
                 btnStepModeConfirm.text = "请先完成第 1 步并在上方勾选确认"
             } else if (!probe.hasRunCommandPerm) {
@@ -820,14 +1011,18 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
     private fun confirmAndAuthorizeSelectedMode() {
         if (modeAuthorizing) return
+        val nr = RootShell.nonRoot()
+        if (nr == null || !nr.isTermuxInstalled()) {
+            showModeAuthStatus(
+                loading = false,
+                isError = true,
+                message = "未检测到 Termux。无论 Root 模式还是非 Root 模式都必需先安装并打开一次 Termux。"
+            )
+            return
+        }
         if (selectedLaunchMode == TransportMode.ROOT) {
             verifyAndCommitRootMode()
         } else {
-            val nr = RootShell.nonRoot()
-            if (nr == null || !nr.isTermuxInstalled()) {
-                showModeAuthStatus(loading = false, isError = true, message = "未检测到 Termux，请先安装并打开一次 Termux 后再点「重新检测」。")
-                return
-            }
             if (!nonRootCmdConfirmed) {
                 showModeAuthStatus(
                     loading = false,
@@ -863,14 +1058,33 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         showModeAuthStatus(
             loading = true,
             isError = false,
-            message = "正在请求 / 验证 Root 权限，请在弹出的授权窗口中点击「允许」（最多等待 30 秒）…"
+            message = "正在请求 / 验证 Root 权限并检查 Termux 初始化状态（最多等待 30 秒）…"
         )
         Actions.compute({
-            RootShell.verifyRoot(timeoutSec = 30, force = !RootShell.isRootVerified())
-        }) { granted ->
+            val granted = RootShell.verifyRoot(timeoutSec = 30, force = !RootShell.isRootVerified())
+            if (!granted) return@compute Pair(false, false)
+            val termuxReady = RootShell.raw("[ -x /data/data/com.termux/files/usr/bin/bash ]", timeoutSec = 6).ok
+            Pair(true, termuxReady)
+        }) { (granted, termuxReady) ->
             if (isFinishing || isDestroyed) return@compute
             modeAuthorizing = false
-            if (granted) {
+            if (!granted) {
+                runPassiveModeProbe(initialSelection = false)
+                showModeAuthStatus(
+                    loading = false,
+                    isError = true,
+                    message = "未获得 Root 授权（拒绝、超时或设备未 Root）。请确认已在 Magisk / KernelSU 中允许本应用后重试，或改选「非 Root 模式」。"
+                )
+                updateModeConfirmCta()
+            } else if (!termuxReady) {
+                runPassiveModeProbe(initialSelection = false)
+                showModeAuthStatus(
+                    loading = false,
+                    isError = true,
+                    message = "已获得 Root 授权，但检测到 Termux 尚未完成首次初始化（缺少 usr/bin/bash）。请先点击上方「打开 Termux」等待其初始化完成，再点击下方按钮继续。"
+                )
+                updateModeConfirmCta()
+            } else {
                 RootShell.setPreferredMode(TransportMode.ROOT)
                 CapabilityStore.invalidate()
                 brokenModeWire = null
@@ -880,14 +1094,6 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 runPassiveModeProbe(initialSelection = false)
                 goToStep(STEP_PREFLIGHT)
                 runPreflightCheck(autoBootstrapIfMissing = false)
-            } else {
-                runPassiveModeProbe(initialSelection = false)
-                showModeAuthStatus(
-                    loading = false,
-                    isError = true,
-                    message = "未获得 Root 授权（拒绝、超时或设备未 Root）。请确认已在 Magisk / KernelSU 中允许本应用后重试，或改选「非 Root 模式」。"
-                )
-                updateModeConfirmCta()
             }
         }
     }
@@ -1822,6 +2028,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         const val EXTRA_BROKEN_MODE = "broken_mode"
         const val EXTRA_BROKEN_REASON = "broken_reason"
         private const val REQ_TERMUX_PERM = 2001
+        private const val REQ_SHIZUKU_PERM = 2002
         private const val INSTALL_POLL_MS = 1500L
         private const val BOOT_POLL_MS = 5000L
     }

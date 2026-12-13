@@ -6,3 +6,6 @@
 -keep class com.haos.ctl.HaosApp { *; }
 -keep class com.haos.ctl.*Activity { *; }
 -keep class com.haos.ctl.*Fragment { *; }
+-keep class com.haos.ctl.PrivilegedShellUserService { *; }
+-keep interface com.haos.ctl.IPrivilegedShellService { *; }
+-keep class com.haos.ctl.IPrivilegedShellService$* { *; }

@@ -356,5 +356,11 @@ class CoreLogicTest {
         assertEquals(75, snap.last().hostMemUsedPct)
         assertEquals(50, snap.last().hostSwapUsedPct)
         PerfHistoryStore.clear()
+
+        // Shizuku optional enhancement OS gate: strictly Android 11+ (API 30+)
+        assertEquals(false, ShizukuHelper.isSdkSupported(28))
+        assertEquals(false, ShizukuHelper.isSdkSupported(29))
+        assertEquals(true, ShizukuHelper.isSdkSupported(30))
+        assertEquals(true, ShizukuHelper.isSdkSupported(34))
     }
 }

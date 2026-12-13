@@ -232,6 +232,89 @@
                         android:textColor="@color/text_secondary" />
                 </LinearLayout>
 
+                <!-- Mandatory Runtime Prerequisite Card: Termux (Required for BOTH Root & Non-Root!) -->
+                <LinearLayout
+                    android:id="@+id/cardTermuxPrereq"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/bg_card">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="必需前置环境：Termux" />
+
+                        <TextView
+                            android:id="@+id/tvTermuxPrereqBadge"
+                            style="@style/PillText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:paddingTop="3dp"
+                            android:paddingBottom="3dp"
+                            android:background="@drawable/bg_pill_idle"
+                            android:text="检测中"
+                            android:textColor="@color/text_secondary" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvTermuxPrereqDesc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="无论选择 Root 模式还是非 Root 模式，本应用均依赖 Termux 提供 QEMU、UEFI 固件与后台运行环境。"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_secondary" />
+
+                    <LinearLayout
+                        android:id="@+id/llTermuxPrereqDownload"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnPrereqFdroid"
+                            style="@style/PrimaryButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="F-Droid 下载" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnPrereqGithub"
+                            style="@style/TonalAccentButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="10dp"
+                            android:text="GitHub 下载" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPrereqOpenTermux"
+                        style="@style/SoftButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="打开 Termux（首次使用需初始化）"
+                        android:visibility="gone" />
+                </LinearLayout>
+
                 <!-- Option 1: Root Mode Card -->
                 <LinearLayout
                     android:id="@+id/cardModeRoot"
@@ -257,7 +340,7 @@
                             android:layout_weight="1"
                             android:clickable="false"
                             android:focusable="false"
-                            android:text="Root 模式（su 直接控制）"
+                            android:text="Root 模式（su 控制 Termux）"
                             android:textSize="14.5sp" />
 
                         <TextView
@@ -287,7 +370,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="优势：完整功能支持 — 虚拟内存 Swap、OOM 防杀保护、Android 12+ 一键解除子进程限制、开机自启；命令直达延迟最低，无需配置 Termux 外部调用权限。\n不足：设备需已 Root（Magisk / KernelSU / APatch）并授予本应用超级用户权限。"
+                        android:text="优势：依托 Termux 运行 QEMU 与 HAOS，通过 su 直接控制（无需手动开启 Termux 外部调用）；支持完整功能 — 虚拟内存 Swap、OOM 防杀保护、Android 12+ 一键解除子进程限制、开机自启，延迟最低。\n不足：设备需已 Root（Magisk / KernelSU / APatch）并授予超级用户权限；同样必需先安装并初始化 Termux。"
                         android:textSize="12sp"
                         android:lineSpacingExtra="2dp"
                         android:textColor="@color/text_secondary" />
@@ -348,10 +431,79 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="优势：免解锁、免 Root、风险更低；通过 Termux 官方接口与本机鉴权桥接（127.0.0.1）完整运行 QEMU、HAOS 与 mDNS 广播，绝不申请 su 权限。\n不足：无法创建系统 Swap 与 OOM 防杀保护，Android 12+ 需手动在开发者选项关闭子进程限制；首次需授予 RUN_COMMAND 并在 Termux 开启 allow-external-apps。"
+                        android:text="优势：免解锁、免 Root、风险更低；通过 Termux 官方接口与本机鉴权桥接（127.0.0.1）运行 QEMU、HAOS 与 mDNS 广播，绝不申请 su 权限。Android 11+ 可选配 Shizuku 一键完成省电双白名单与子进程限制解除。\n不足：无法创建系统 Swap 与 OOM 防杀保护；首次需在 Termux 开启 allow-external-apps 并授予 RUN_COMMAND 权限。"
                         android:textSize="12sp"
                         android:lineSpacingExtra="2dp"
                         android:textColor="@color/text_secondary" />
+                </LinearLayout>
+
+                <!-- Optional Enhancement: Shizuku (Android 11+ Native Wireless Debugging Only) -->
+                <LinearLayout
+                    android:id="@+id/cardModeShizuku"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/bg_card"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            style="@style/CardTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="可选增强：Shizuku 提权助手" />
+
+                        <TextView
+                            android:id="@+id/tvModeShizukuBadge"
+                            style="@style/PillText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:paddingTop="3dp"
+                            android:paddingBottom="3dp"
+                            android:background="@drawable/bg_pill_idle"
+                            android:text="检测中"
+                            android:textColor="@color/text_secondary" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvModeShizukuDesc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_secondary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnModeShizukuAction"
+                        style="@style/TonalAccentButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="启用 Shizuku 一键优化" />
+
+                    <TextView
+                        android:id="@+id/tvModeShizukuResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:padding="10dp"
+                        android:background="@drawable/bg_code_box"
+                        android:textSize="11.5sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_primary"
+                        android:textIsSelectable="true"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <!-- Contextual: Termux Missing Guide (Mode Step) -->
