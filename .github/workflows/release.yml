@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v1.0.0-beta)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if echo "$TAG" | grep -Eq '-(alpha|beta|rc)'; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install C compiler and run backend regression tests
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang
+          bash -n termux/haosctl
+          python3 -m py_compile termux/haosctl_cfg.py termux/haosctl_install.py termux/haos_bridge.py tests/test_backend.py
+          python3 -m unittest -v tests/test_backend.py
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Prepare release signing keystore
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          KS_PATH="${RUNNER_TEMP}/release.jks"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            echo "RELEASE_KEYSTORE_PATH=${KS_PATH}" >> "$GITHUB_ENV"
+            echo "RELEASE_KEYSTORE_PASSWORD=${KEYSTORE_PASS}" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_ALIAS=${KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
+            echo "signing_mode=release-keystore" >> "$GITHUB_OUTPUT"
+          else
+            # Fallback CI signing key so the release APK remains directly installable on Android.
+            # Configure RELEASE_KEYSTORE_* repository secrets for stable cross-release upgrade signatures.
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 3650 \
+              -alias haosctl-ci \
+              -storepass haosctl-ci-pass \
+              -keypass haosctl-ci-pass \
+              -dname "CN=HAOS Controller CI, OU=Release, O=android-qemu-haos-controller, L=Unknown, S=Unknown, C=US"
+            echo "RELEASE_KEYSTORE_PATH=${KS_PATH}" >> "$GITHUB_ENV"
+            echo "RELEASE_KEYSTORE_PASSWORD=haosctl-ci-pass" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_ALIAS=haosctl-ci" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_PASSWORD=haosctl-ci-pass" >> "$GITHUB_ENV"
+            echo "signing_mode=ephemeral-ci" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run Android tests and build Release + Debug APKs
+        working-directory: app
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleRelease assembleDebug --no-daemon
+
+      - name: Package release assets and checksums
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p dist
+
+          RELEASE_APK=$(find app/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          DEBUG_APK="app/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$RELEASE_APK"
+          test -f "$DEBUG_APK"
+
+          # Verify R8/resource shrinking kept required Termux assets and bundled font
+          unzip -l "$RELEASE_APK" | grep -q "assets/termux/manifest.json"
+          unzip -l "$RELEASE_APK" | grep -q "assets/termux/haosctl"
+          unzip -l "$RELEASE_APK" | grep -q "assets/fonts/OFL.txt"
+
+          cp "$RELEASE_APK" "dist/haos-controller-${TAG}.apk"
+          cp "$DEBUG_APK" "dist/haos-controller-${TAG}-debug.apk"
+
+          tar -czf "dist/haos-termux-scripts-${TAG}.tar.gz" \
+            termux/haosctl \
+            termux/haosctl_cfg.py \
+            termux/haosctl_install.py \
+            termux/haos_bridge.py \
+            termux/hk_mdns.c \
+            termux/hk_mdns.services.txt \
+            config.example.json \
+            hk_mdns.services.example.txt
+
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Build release notes
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          SIGN_MODE="${{ steps.sign.outputs.signing_mode }}"
+          {
+            echo "## Android QEMU HAOS Controller ${TAG}"
+            echo ""
+            echo "### Artifacts"
+            echo "- \`haos-controller-${TAG}.apk\` — Release APK (R8 minified, package \`com.haos.ctl\`)"
+            echo "- \`haos-controller-${TAG}-debug.apk\` — Debug APK (package \`com.haos.ctl.debug\`, can coexist with Release)"
+            echo "- \`haos-termux-scripts-${TAG}.tar.gz\` — Standalone Termux backend scripts and config examples"
+            echo "- \`SHA256SUMS.txt\` — SHA-256 verification checksums"
+            echo ""
+            if [ "$SIGN_MODE" = "ephemeral-ci" ]; then
+              echo "### Signing Note"
+              echo "This build was signed with an automated CI key because persistent signing secrets are not yet configured. If upgrading from a build signed with a different key, uninstall the previous APK first (your Termux \`~/haos\` image and config are unaffected)."
+              echo ""
+            fi
+            echo "### Checksums"
+            echo '```text'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > "${RUNNER_TEMP}/release_notes.md"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          PRERELEASE_FLAG=""
+          if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --notes-file "${RUNNER_TEMP}/release_notes.md" $PRERELEASE_FLAG
+          else
+            gh release create "$TAG" dist/* \
+              --title "Android QEMU HAOS Controller ${TAG}" \
+              --notes-file "${RUNNER_TEMP}/release_notes.md" \
+              $PRERELEASE_FLAG
+          fi

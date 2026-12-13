@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-tests:
+    name: Backend Regression Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install C compiler
+        run: sudo apt-get update && sudo apt-get install -y clang
+
+      - name: Verify shell and Python syntax
+        run: |
+          bash -n termux/haosctl
+          python3 -m py_compile termux/haosctl_cfg.py termux/haosctl_install.py termux/haos_bridge.py tests/test_backend.py
+
+      - name: Run backend test suite
+        run: python3 -m unittest -v tests/test_backend.py
+
+  android-build:
+    name: Android Unit Tests & Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Run Android JVM unit tests and assemble Debug APK
+        working-directory: app
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Verify bundled Termux assets in Debug APK
+        run: |
+          unzip -l app/app/build/outputs/apk/debug/app-debug.apk | grep -q "assets/termux/manifest.json"
+          unzip -l app/app/build/outputs/apk/debug/app-debug.apk | grep -q "assets/termux/haosctl"
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
