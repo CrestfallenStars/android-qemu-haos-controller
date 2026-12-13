@@ -89,7 +89,9 @@ object StatusStore {
             0
         }
         val snap = if (status != null) {
-            Snapshot(status, null, false, System.currentTimeMillis(), streak)
+            val now = System.currentTimeMillis()
+            PerfHistoryStore.record(status, now)
+            Snapshot(status, null, false, now, streak)
         } else {
             // Preserve prev.at so UI accurately shows when data was last fresh
             val errMsg = when (RootShell.activeMode()) {

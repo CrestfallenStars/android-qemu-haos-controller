@@ -324,4 +324,37 @@ class CoreLogicTest {
         assertEquals(true, rootCap.swap)
         assertEquals(true, rootCap.phantomDisable)
     }
+
+    @Test
+    fun dashboardCardOrderNormalizerAndPerfHistoryRingBufferWork() {
+        assertEquals(
+            listOf("control", "status", "phone", "perf"),
+            UiPrefs.normalizeCardOrder(null)
+        )
+        assertEquals(
+            listOf("perf", "control", "status", "phone"),
+            UiPrefs.normalizeCardOrder("perf,control,unknown,perf")
+        )
+
+        PerfHistoryStore.clear()
+        val st = Status(
+            ok = true, haosctl = "3.1.0", time = "", qemuRunning = true, qemuPid = 100,
+            elapsedSec = 5000, rssMb = 960, qemuSwapMb = 1200, memMaxMb = 2048, cpuPct = 65,
+            uiHttp = 200, uiPort = 8123, ports = emptyList(), portsSource = "monitor",
+            mdnsRunning = true, mdnsPid = 200, mdnsServices = 1, mdnsSource = "file",
+            memAvailMb = 1000, memTotalMb = 4000, swapTotalMb = 2048, swapFreeMb = 1024,
+            diskFreeMb = 4000, diskMinFreeMb = 1536, imageMb = 3000, lanIp = "10.0.0.5",
+            rounds = 1, reboots = 0, guestUptimeSec = 5000, aTry = 0, sshdRunning = true, serialSize = 100
+        )
+        for (i in 1..(PerfHistoryStore.MAX_SAMPLES + 5)) {
+            PerfHistoryStore.record(st.copy(cpuPct = i), nowMs = i * 1000L)
+        }
+        val snap = PerfHistoryStore.snapshot()
+        assertEquals(PerfHistoryStore.MAX_SAMPLES, snap.size)
+        assertEquals(6, snap.first().cpuPct)
+        assertEquals(PerfHistoryStore.MAX_SAMPLES + 5, snap.last().cpuPct)
+        assertEquals(75, snap.last().hostMemUsedPct)
+        assertEquals(50, snap.last().hostSwapUsedPct)
+        PerfHistoryStore.clear()
+    }
 }

@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -17,6 +18,10 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 
 class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
 
+    private lateinit var llDashboardCards: LinearLayout
+    private lateinit var cardControl: View
+    private lateinit var cardStatus: View
+    private lateinit var cardPhone: View
     private lateinit var tvState: TextView
     private lateinit var tvHaBadge: TextView
     private lateinit var tvSub: TextView
@@ -31,6 +36,18 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
     private lateinit var tvInfoSwap: TextView
     private lateinit var tvPhoneSwap: TextView
     private lateinit var cardPerfMonitor: View
+    private lateinit var tvPerfSampleCount: TextView
+    private lateinit var llChartBars: View
+    private lateinit var llChartCpu: View
+    private lateinit var llChartQemuMem: View
+    private lateinit var llChartHostMem: View
+    private lateinit var tvPerfEmptyHint: View
+    private lateinit var tvChartCpuLegend: TextView
+    private lateinit var tvChartQemuLegend: TextView
+    private lateinit var tvChartHostLegend: TextView
+    private lateinit var chartCpu: PerfChartView
+    private lateinit var chartQemuMem: PerfChartView
+    private lateinit var chartHostMem: PerfChartView
     private lateinit var tvPerfMem: TextView
     private lateinit var tvPerfSwap: TextView
     private lateinit var pbMemUsage: LinearProgressIndicator
@@ -55,6 +72,10 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
     ): View = inflater.inflate(R.layout.fragment_dashboard, container, false)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        llDashboardCards = view.findViewById(R.id.llDashboardCards)
+        cardControl = view.findViewById(R.id.cardControl)
+        cardStatus = view.findViewById(R.id.cardStatus)
+        cardPhone = view.findViewById(R.id.cardPhone)
         tvState = view.findViewById(R.id.tvState)
         tvHaBadge = view.findViewById(R.id.tvHaBadge)
         tvSub = view.findViewById(R.id.tvSub)
@@ -69,6 +90,18 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
         tvInfoSwap = view.findViewById(R.id.tvInfoSwap)
         tvPhoneSwap = view.findViewById(R.id.tvPhoneSwap)
         cardPerfMonitor = view.findViewById(R.id.cardPerfMonitor)
+        tvPerfSampleCount = view.findViewById(R.id.tvPerfSampleCount)
+        llChartBars = view.findViewById(R.id.llChartBars)
+        llChartCpu = view.findViewById(R.id.llChartCpu)
+        llChartQemuMem = view.findViewById(R.id.llChartQemuMem)
+        llChartHostMem = view.findViewById(R.id.llChartHostMem)
+        tvPerfEmptyHint = view.findViewById(R.id.tvPerfEmptyHint)
+        tvChartCpuLegend = view.findViewById(R.id.tvChartCpuLegend)
+        tvChartQemuLegend = view.findViewById(R.id.tvChartQemuLegend)
+        tvChartHostLegend = view.findViewById(R.id.tvChartHostLegend)
+        chartCpu = view.findViewById(R.id.chartCpu)
+        chartQemuMem = view.findViewById(R.id.chartQemuMem)
+        chartHostMem = view.findViewById(R.id.chartHostMem)
         tvPerfMem = view.findViewById(R.id.tvPerfMem)
         tvPerfSwap = view.findViewById(R.id.tvPerfSwap)
         pbMemUsage = view.findViewById(R.id.pbMemUsage)
@@ -110,6 +143,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
                 runAction("强制复位") { HaosCtl.reset() }
             }
         }
+        applyDashboardCardLayout()
         render(StatusStore.latest())
     }
 
@@ -141,6 +175,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
         if (!isAdded || view == null) return
         pbMemUsage.trackColor = palette.progressTrack
         pbSwapUsage.trackColor = palette.progressTrack
+        applyDashboardCardLayout()
         render(StatusStore.latest())
     }
 
@@ -154,13 +189,13 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
         tvSub.visibility = if (phase.hint.isBlank()) View.GONE else View.VISIBLE
         btnStatusRefresh.text = "立即刷新"
 
-        val showPerf = UiPrefs.showPerfMonitor(requireContext())
-        cardPerfMonitor.visibility = if (showPerf) View.VISIBLE else View.GONE
+        applyDashboardCardLayout()
 
         if (st == null) {
             tvHaBadge.text = "HA 网页 —"
             haPill(tvHaBadge, 0)
             clearGrid()
+            renderPerfCharts(null)
             if (!actionBusy) pbBusy.visibility = if (s.loading) View.VISIBLE else View.GONE
             return
         }
@@ -241,6 +276,128 @@ class DashboardFragment : Fragment(), StatusStore.Listener, ThemeAware {
         tvBoot.text = "${st.rounds} 轮 · 重启 ${st.reboots} 次 · A_TRY ${if (st.aTry < 0) "n/a" else st.aTry}"
         tvNet.text = st.lanIp.ifBlank { "未检测到" }
         renderHealthColors(st, listening)
+        renderPerfCharts(st)
+    }
+
+    /** Reorders and shows/hides Dashboard cards & perf chart items per [UiPrefs] in real time. */
+    private fun applyDashboardCardLayout() {
+        val ctx = context ?: return
+        val order = UiPrefs.dashboardCardOrder(ctx)
+        val map = mapOf(
+            UiPrefs.CARD_CONTROL to cardControl,
+            UiPrefs.CARD_STATUS to cardStatus,
+            UiPrefs.CARD_PHONE to cardPhone,
+            UiPrefs.CARD_PERF to cardPerfMonitor
+        )
+        val gapPx = (12 * resources.displayMetrics.density).toInt()
+
+        // Reorder cards in place before the trailing bottom spacer
+        var firstVisible = true
+        order.forEachIndexed { idx, id ->
+            val v = map[id] ?: return@forEachIndexed
+            val visible = UiPrefs.isDashboardCardVisible(ctx, id)
+            v.visibility = if (visible) View.VISIBLE else View.GONE
+            if (llDashboardCards.indexOfChild(v) != idx) {
+                llDashboardCards.removeView(v)
+                llDashboardCards.addView(v, idx)
+            }
+            val lp = v.layoutParams as? LinearLayout.LayoutParams
+            if (lp != null) {
+                val targetTop = if (!visible || firstVisible) 0 else gapPx
+                if (lp.topMargin != targetTop) {
+                    lp.topMargin = targetTop
+                    v.layoutParams = lp
+                }
+            }
+            if (visible) firstVisible = false
+        }
+
+        // Per-chart visibility inside Performance Monitor Panel
+        val showBars = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_BARS)
+        val showCpu = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_CPU)
+        val showQemu = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_QEMU_MEM)
+        val showHost = UiPrefs.isPerfChartEnabled(ctx, UiPrefs.CHART_HOST_MEM)
+        llChartBars.visibility = if (showBars) View.VISIBLE else View.GONE
+        llChartCpu.visibility = if (showCpu) View.VISIBLE else View.GONE
+        llChartQemuMem.visibility = if (showQemu) View.VISIBLE else View.GONE
+        llChartHostMem.visibility = if (showHost) View.VISIBLE else View.GONE
+        tvPerfEmptyHint.visibility = if (!showBars && !showCpu && !showQemu && !showHost) View.VISIBLE else View.GONE
+    }
+
+    private fun renderPerfCharts(st: Status?) {
+        val samples = PerfHistoryStore.snapshot()
+        tvPerfSampleCount.text = if (samples.isEmpty()) "等待采样" else "最近 ${samples.size} 点"
+
+        val grid = color(R.color.divider)
+        val label = color(R.color.text_secondary)
+        val primary = color(R.color.primary)
+        val caution = color(R.color.caution)
+        val warn = color(R.color.warn)
+        val ok = color(R.color.ok)
+
+        chartCpu.setStyleColors(grid, label)
+        chartQemuMem.setStyleColors(grid, label)
+        chartHostMem.setStyleColors(grid, label)
+
+        if (samples.isEmpty()) {
+            tvChartCpuLegend.text = "—"
+            tvChartQemuLegend.text = "—"
+            tvChartHostLegend.text = "—"
+            chartCpu.setData(emptyList(), fixedMax = 100f, unit = "%")
+            chartQemuMem.setData(emptyList(), fixedMax = 2048f, unit = "MB")
+            chartHostMem.setData(emptyList(), fixedMax = 100f, unit = "%")
+            return
+        }
+
+        // 1. QEMU CPU %
+        val cpuVals = samples.map { it.cpuPct.toFloat() }
+        val cpuNow = samples.last().cpuPct
+        val cpuPeak = samples.maxOf { it.cpuPct }
+        val cpuCeiling = if (cpuPeak > 100) ((cpuPeak + 49) / 50 * 50).toFloat() else 100f
+        tvChartCpuLegend.text = if (st?.qemuRunning == false) "已停止" else "当前 $cpuNow% · 峰值 $cpuPeak%"
+        tvChartCpuLegend.setTextColor(if (st?.qemuRunning == false) label else higherIsWorse(cpuNow, 60, 85))
+        chartCpu.setData(
+            series = listOf(PerfChartView.Series(cpuVals, primary, fillArea = true)),
+            fixedMax = cpuCeiling,
+            unit = "%"
+        )
+
+        // 2. QEMU RSS vs Swap (MB)
+        val rssVals = samples.map { it.qemuRssMb.toFloat() }
+        val qSwapVals = samples.map { it.qemuSwapMb.toFloat() }
+        val last = samples.last()
+        val memCeil = maxOf(
+            last.qemuMemMaxMb.toFloat(),
+            rssVals.maxOrNull() ?: 0f,
+            qSwapVals.maxOrNull() ?: 0f,
+            512f
+        )
+        tvChartQemuLegend.text = if (st?.qemuRunning == false) {
+            "已停止"
+        } else {
+            "蓝 常驻 ${last.qemuRssMb}M · 红 换出 ${last.qemuSwapMb}M"
+        }
+        chartQemuMem.setData(
+            series = listOf(
+                PerfChartView.Series(rssVals, primary, fillArea = true),
+                PerfChartView.Series(qSwapVals, warn, fillArea = false)
+            ),
+            fixedMax = memCeil,
+            unit = "MB"
+        )
+
+        // 3. Host RAM % vs Swap %
+        val hostMemVals = samples.map { it.hostMemUsedPct.toFloat() }
+        val hostSwapVals = samples.map { it.hostSwapUsedPct.toFloat() }
+        tvChartHostLegend.text = "绿 内存 ${last.hostMemUsedPct}% · 橙 Swap ${last.hostSwapUsedPct}%"
+        chartHostMem.setData(
+            series = listOf(
+                PerfChartView.Series(hostMemVals, ok, fillArea = true),
+                PerfChartView.Series(hostSwapVals, caution, fillArea = false)
+            ),
+            fixedMax = 100f,
+            unit = "%"
+        )
     }
 
     private fun renderHealthColors(st: Status, listening: Int) {

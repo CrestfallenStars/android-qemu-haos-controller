@@ -11,6 +11,7 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.RadioButton
@@ -458,6 +459,13 @@ object ThemeApplier {
                 )
             }
             is RadioButton -> {
+                v.setTextColor(pal.textPrimary)
+                v.buttonTintList = ColorStateList(
+                    arrayOf(CHECKED_STATE, DEFAULT_STATE),
+                    intArrayOf(pal.primary, pal.textSecondary)
+                )
+            }
+            is CheckBox -> {
                 v.setTextColor(pal.textPrimary)
                 v.buttonTintList = ColorStateList(
                     arrayOf(CHECKED_STATE, DEFAULT_STATE),

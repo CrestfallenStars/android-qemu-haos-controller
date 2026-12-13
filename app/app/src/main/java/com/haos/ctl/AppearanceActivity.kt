@@ -1,26 +1,52 @@
 package com.haos.ctl
 
+import android.annotation.SuppressLint
 import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.materialswitch.MaterialSwitch
+import java.util.Collections
 import kotlin.math.roundToInt
 
 /**
- * Theme, font family (bundled Noto Sans SC vs system), font scale, and dashboard display settings.
+ * Theme, font family (bundled Noto Sans SC vs system), font scale, and dashboard
+ * card ordering / visibility / performance chart customization.
  * All changes apply in-place without Activity recreation.
  */
 class AppearanceActivity : BaseActivity() {
+
+    private data class CardItem(
+        val id: String,
+        val title: String,
+        val subtitle: String,
+        val required: Boolean,
+        var visible: Boolean
+    )
 
     private lateinit var rgTheme: RadioGroup
     private lateinit var swFollowFont: MaterialSwitch
     private lateinit var swFollowScale: MaterialSwitch
     private lateinit var sbFontScale: SeekBar
     private lateinit var tvScaleValue: TextView
+    private lateinit var rvDashboardCards: RecyclerView
     private lateinit var cbMemIndicator: MaterialSwitch
-    private lateinit var cbPerfMonitor: MaterialSwitch
+    private lateinit var swChartBars: MaterialSwitch
+    private lateinit var swChartCpu: MaterialSwitch
+    private lateinit var swChartQemuMem: MaterialSwitch
+    private lateinit var swChartHostMem: MaterialSwitch
+
+    private val cardItems = mutableListOf<CardItem>()
+    private lateinit var cardAdapter: CardOrderAdapter
+    private lateinit var touchHelper: ItemTouchHelper
     private var binding = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,10 +58,18 @@ class AppearanceActivity : BaseActivity() {
         swFollowScale = findViewById(R.id.swFollowScale)
         sbFontScale = findViewById(R.id.sbFontScale)
         tvScaleValue = findViewById(R.id.tvScaleValue)
+        rvDashboardCards = findViewById(R.id.rvDashboardCards)
         cbMemIndicator = findViewById(R.id.cbMemIndicator)
-        cbPerfMonitor = findViewById(R.id.cbPerfMonitor)
+        swChartBars = findViewById(R.id.swChartBars)
+        swChartCpu = findViewById(R.id.swChartCpu)
+        swChartQemuMem = findViewById(R.id.swChartQemuMem)
+        swChartHostMem = findViewById(R.id.swChartHostMem)
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
+        findViewById<View>(R.id.btnResetDashboardCards).setOnClickListener {
+            UiPrefs.resetDashboardLayout(this)
+            reloadCardItems()
+        }
 
         when (UiPrefs.themeMode(this)) {
             UiPrefs.THEME_LIGHT -> rgTheme.check(R.id.rbThemeLight)
@@ -45,8 +79,12 @@ class AppearanceActivity : BaseActivity() {
         swFollowFont.isChecked = UiPrefs.followSystemFont(this)
         swFollowScale.isChecked = UiPrefs.followSystemFontScale(this)
         cbMemIndicator.isChecked = UiPrefs.showMemoryIndicator(this)
-        cbPerfMonitor.isChecked = UiPrefs.showPerfMonitor(this)
+        swChartBars.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_BARS)
+        swChartCpu.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_CPU)
+        swChartQemuMem.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_QEMU_MEM)
+        swChartHostMem.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_HOST_MEM)
         updateScaleUi()
+        setupCardOrderList()
         binding = false
 
         rgTheme.setOnCheckedChangeListener { _, checkedId ->
@@ -80,7 +118,6 @@ class AppearanceActivity : BaseActivity() {
                 if (!fromUser) return
                 val scale = progressToScale(progress)
                 tvScaleValue.text = "${(scale * 100).roundToInt()}%"
-                // Live in-place scaling while dragging — zero recreation, zero flicker
                 applyTypographyInPlace(animate = false, overrideScale = scale)
             }
 
@@ -99,9 +136,139 @@ class AppearanceActivity : BaseActivity() {
             UiPrefs.setShowMemoryIndicator(this, checked)
         }
 
-        cbPerfMonitor.setOnCheckedChangeListener { _, checked ->
+        bindChartToggle(swChartBars, UiPrefs.CHART_BARS)
+        bindChartToggle(swChartCpu, UiPrefs.CHART_CPU)
+        bindChartToggle(swChartQemuMem, UiPrefs.CHART_QEMU_MEM)
+        bindChartToggle(swChartHostMem, UiPrefs.CHART_HOST_MEM)
+    }
+
+    private fun bindChartToggle(sw: MaterialSwitch, chartId: String) {
+        sw.setOnCheckedChangeListener { _, checked ->
             if (binding) return@setOnCheckedChangeListener
-            UiPrefs.setShowPerfMonitor(this, checked)
+            UiPrefs.setPerfChartEnabled(this, chartId, checked)
+        }
+    }
+
+    private fun setupCardOrderList() {
+        cardAdapter = CardOrderAdapter()
+        rvDashboardCards.layoutManager = LinearLayoutManager(this)
+        rvDashboardCards.adapter = cardAdapter
+        touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN,
+            0
+        ) {
+            override fun isLongPressDragEnabled(): Boolean = true
+
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val from = viewHolder.adapterPosition
+                val to = target.adapterPosition
+                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
+                Collections.swap(cardItems, from, to)
+                cardAdapter.notifyItemMoved(from, to)
+                UiPrefs.setDashboardCardOrder(this@AppearanceActivity, cardItems.map { it.id })
+                return true
+            }
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
+
+            override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(viewHolder, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                    rvDashboardCards.parent?.requestDisallowInterceptTouchEvent(true)
+                    viewHolder.itemView.animate().scaleX(1.02f).scaleY(1.02f).alpha(0.92f).setDuration(120).start()
+                    viewHolder.itemView.elevation = 6f * resources.displayMetrics.density
+                }
+            }
+
+            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
+                super.clearView(recyclerView, viewHolder)
+                rvDashboardCards.parent?.requestDisallowInterceptTouchEvent(false)
+                viewHolder.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
+                viewHolder.itemView.elevation = 0f
+                UiPrefs.setDashboardCardOrder(this@AppearanceActivity, cardItems.map { it.id })
+            }
+        })
+        touchHelper.attachToRecyclerView(rvDashboardCards)
+        reloadCardItems()
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun reloadCardItems() {
+        cardItems.clear()
+        for (id in UiPrefs.dashboardCardOrder(this)) {
+            val (title, sub, req) = when (id) {
+                UiPrefs.CARD_CONTROL -> Triple("控制面板", "主状态与启停 / 网页 / 重启按钮（不可关闭）", true)
+                UiPrefs.CARD_STATUS -> Triple("运行状态", "HAOS 时长、QEMU 内存与宿主服务", false)
+                UiPrefs.CARD_PHONE -> Triple("手机资源", "手机内存、Swap、磁盘与局域网 IP", false)
+                else -> Triple("性能监控面板", "内存进度条与实时性能趋势图表", false)
+            }
+            cardItems.add(
+                CardItem(
+                    id = id,
+                    title = title,
+                    subtitle = sub,
+                    required = req,
+                    visible = UiPrefs.isDashboardCardVisible(this, id)
+                )
+            )
+        }
+        cardAdapter.notifyDataSetChanged()
+    }
+
+    private inner class CardOrderVH(v: View) : RecyclerView.ViewHolder(v) {
+        val handle: ImageView = v.findViewById(R.id.ivDragHandle)
+        val title: TextView = v.findViewById(R.id.tvCardPrefTitle)
+        val sub: TextView = v.findViewById(R.id.tvCardPrefSub)
+        val requiredBadge: TextView = v.findViewById(R.id.tvCardPrefRequired)
+        val toggle: MaterialSwitch = v.findViewById(R.id.swCardPrefVisible)
+    }
+
+    private inner class CardOrderAdapter : RecyclerView.Adapter<CardOrderVH>() {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CardOrderVH {
+            val v = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_dashboard_card_pref, parent, false)
+            return CardOrderVH(v)
+        }
+
+        override fun getItemCount(): Int = cardItems.size
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onBindViewHolder(holder: CardOrderVH, position: Int) {
+            val item = cardItems[position]
+            holder.title.text = item.title
+            holder.sub.text = item.subtitle
+            holder.handle.setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    rvDashboardCards.parent?.requestDisallowInterceptTouchEvent(true)
+                    touchHelper.startDrag(holder)
+                }
+                false
+            }
+            if (item.required) {
+                holder.requiredBadge.visibility = View.VISIBLE
+                holder.toggle.visibility = View.GONE
+                holder.toggle.setOnCheckedChangeListener(null)
+            } else {
+                holder.requiredBadge.visibility = View.GONE
+                holder.toggle.visibility = View.VISIBLE
+                holder.toggle.setOnCheckedChangeListener(null)
+                holder.toggle.isChecked = item.visible
+                holder.toggle.setOnCheckedChangeListener { _, checked ->
+                    item.visible = checked
+                    UiPrefs.setDashboardCardVisible(this@AppearanceActivity, item.id, checked)
+                }
+            }
+            // Ensure dynamically bound RecyclerView rows follow active theme & typography immediately
+            ThemeApplier.applyToTree(
+                holder.itemView,
+                activePalette(),
+                refPalette = ThemePalette.forMode(this@AppearanceActivity, dark = false)
+            )
+            TypographyApplier.applyToTree(holder.itemView, this@AppearanceActivity)
         }
     }
 

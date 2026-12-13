@@ -221,17 +221,56 @@
                 android:padding="16dp"
                 android:background="@drawable/bg_card">
 
-                <TextView
-                    style="@style/CardTitle"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="首页显示" />
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        style="@style/CardTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="首页显示" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnResetDashboardCards"
+                        style="@style/LinkButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textSize="12sp"
+                        android:text="恢复默认" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="按住左侧手柄上下拖动可调整概览页面板顺序；除「控制面板」外，其余面板均可单独关闭。立即生效。"
+                    android:textSize="12sp"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/text_secondary" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvDashboardCards"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:nestedScrollingEnabled="false"
+                    android:overScrollMode="never" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="10dp"
+                    android:background="@color/divider" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/cbMemIndicator"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
                     android:text="显示内存状态指示（宽松 / 一般 / 紧张）"
                     android:textSize="14sp" />
 
@@ -242,20 +281,55 @@
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/cbPerfMonitor"
+                <View
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="1dp"
                     android:layout_marginTop="12dp"
-                    android:text="显示性能监控面板"
-                    android:textSize="14sp" />
+                    android:layout_marginBottom="10dp"
+                    android:background="@color/divider" />
+
+                <TextView
+                    style="@style/CardValueStrong"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="性能监控面板图表项" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="开启后在概览页独立展示内存与 Swap 使用率进度条（后续可扩展更多性能图表）；关闭后界面更简洁。立即生效。"
+                    android:layout_marginTop="3dp"
+                    android:text="自由勾选需要在「性能监控面板」中展示的图表与指标，可独立组合。立即生效。"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swChartBars"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="手机内存与 Swap 使用率进度条"
+                    android:textSize="13.5sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swChartCpu"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="QEMU CPU 占用趋势图"
+                    android:textSize="13.5sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swChartQemuMem"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="QEMU 常驻 / 换出内存趋势图"
+                    android:textSize="13.5sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swChartHostMem"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="手机内存与 Swap 趋势图"
+                    android:textSize="13.5sp" />
             </LinearLayout>
 
             <View

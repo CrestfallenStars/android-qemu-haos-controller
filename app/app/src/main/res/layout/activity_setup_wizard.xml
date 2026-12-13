@@ -420,14 +420,22 @@
                         style="@style/CardTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="非 Root 模式授权准备" />
+                        android:text="非 Root 模式授权步骤（请按顺序操作）" />
 
                     <TextView
-                        android:id="@+id/tvModeNonRootChecklist"
+                        style="@style/CardValueStrong"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:textSize="12.5sp"
+                        android:layout_marginTop="8dp"
+                        android:text="第 1 步：先在 Termux 开启外部调用"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="必须先在 Termux 中执行下方命令开启 allow-external-apps = true。若跳过此步直接弹窗授权，Termux 会拒绝调用并弹出大段报错。"
+                        android:textSize="12sp"
                         android:lineSpacingExtra="2dp"
                         android:textColor="@color/text_secondary" />
 
@@ -435,7 +443,7 @@
                         android:id="@+id/tvModeNonRootCmd"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="8dp"
                         android:padding="10dp"
                         android:background="@drawable/bg_code_box"
                         android:fontFamily="monospace"
@@ -455,7 +463,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="复制配置命令" />
+                            android:text="1. 复制命令" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnModeOpenTermux"
@@ -464,8 +472,40 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:layout_marginStart="10dp"
-                            android:text="打开 Termux" />
+                            android:text="2. 打开 Termux" />
                     </LinearLayout>
+
+                    <CheckBox
+                        android:id="@+id/cbModeTermuxCmdDone"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="我已在 Termux 中执行完上述命令并生效"
+                        android:textSize="13sp"
+                        android:textColor="@color/text_primary" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="8dp"
+                        android:layout_marginBottom="8dp"
+                        android:background="@color/divider" />
+
+                    <TextView
+                        style="@style/CardValueStrong"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="第 2 步：弹窗授权并校验通信"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:id="@+id/tvModeNonRootChecklist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/text_secondary" />
                 </LinearLayout>
 
                 <!-- Auth Verification Progress / Error Feedback -->

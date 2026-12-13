@@ -18,10 +18,25 @@ object UiPrefs {
     private const val KEY_FONT_SCALE_CUSTOM = "font_scale_custom"
     private const val KEY_WIZARD_SKIPPED = "setup_wizard_skipped"
     private const val KEY_LAUNCH_MODE = "launch_mode"
+    private const val KEY_DASHBOARD_ORDER = "dashboard_card_order"
+    private const val KEY_CARD_VIS_PREFIX = "dashboard_card_vis_"
+    private const val KEY_CHART_VIS_PREFIX = "perf_chart_vis_"
 
     const val LAUNCH_MODE_UNSET = ""
     const val LAUNCH_MODE_ROOT = "root"
     const val LAUNCH_MODE_NON_ROOT = "termux_non_root"
+
+    const val CARD_CONTROL = "control"
+    const val CARD_STATUS = "status"
+    const val CARD_PHONE = "phone"
+    const val CARD_PERF = "perf"
+
+    val DEFAULT_DASHBOARD_CARDS = listOf(CARD_CONTROL, CARD_STATUS, CARD_PHONE, CARD_PERF)
+
+    const val CHART_BARS = "bars"
+    const val CHART_CPU = "cpu"
+    const val CHART_QEMU_MEM = "qemu_mem"
+    const val CHART_HOST_MEM = "host_mem"
 
     const val MIN_FONT_SCALE = 0.8f
     const val MAX_FONT_SCALE = 1.4f
@@ -111,10 +126,71 @@ object UiPrefs {
     }
 
     fun showPerfMonitor(c: Context): Boolean =
-        prefs(c).getBoolean(KEY_PERF_MONITOR, true)
+        isDashboardCardVisible(c, CARD_PERF)
 
     fun setShowPerfMonitor(c: Context, show: Boolean) {
-        prefs(c).edit().putBoolean(KEY_PERF_MONITOR, show).apply()
+        setDashboardCardVisible(c, CARD_PERF, show)
+    }
+
+    /** Pure normalizer guaranteeing every known Dashboard card appears exactly once. */
+    fun normalizeCardOrder(raw: String?): List<String> {
+        val out = ArrayList<String>(DEFAULT_DASHBOARD_CARDS.size)
+        if (!raw.isNullOrBlank()) {
+            for (token in raw.split(',')) {
+                val id = token.trim()
+                if (id in DEFAULT_DASHBOARD_CARDS && id !in out) {
+                    out.add(id)
+                }
+            }
+        }
+        for (id in DEFAULT_DASHBOARD_CARDS) {
+            if (id !in out) out.add(id)
+        }
+        return out
+    }
+
+    fun dashboardCardOrder(c: Context): List<String> =
+        normalizeCardOrder(prefs(c).getString(KEY_DASHBOARD_ORDER, null))
+
+    fun setDashboardCardOrder(c: Context, order: List<String>) {
+        val clean = normalizeCardOrder(order.joinToString(","))
+        prefs(c).edit().putString(KEY_DASHBOARD_ORDER, clean.joinToString(",")).apply()
+    }
+
+    fun isDashboardCardVisible(c: Context, cardId: String): Boolean {
+        if (cardId == CARD_CONTROL) return true
+        val p = prefs(c)
+        val key = KEY_CARD_VIS_PREFIX + cardId
+        if (cardId == CARD_PERF && !p.contains(key)) {
+            return p.getBoolean(KEY_PERF_MONITOR, true)
+        }
+        return p.getBoolean(key, true)
+    }
+
+    fun setDashboardCardVisible(c: Context, cardId: String, visible: Boolean) {
+        if (cardId == CARD_CONTROL) return
+        val editor = prefs(c).edit().putBoolean(KEY_CARD_VIS_PREFIX + cardId, visible)
+        if (cardId == CARD_PERF) {
+            editor.putBoolean(KEY_PERF_MONITOR, visible)
+        }
+        editor.apply()
+    }
+
+    fun resetDashboardLayout(c: Context) {
+        val editor = prefs(c).edit()
+            .putString(KEY_DASHBOARD_ORDER, DEFAULT_DASHBOARD_CARDS.joinToString(","))
+            .putBoolean(KEY_PERF_MONITOR, true)
+        for (id in DEFAULT_DASHBOARD_CARDS) {
+            editor.putBoolean(KEY_CARD_VIS_PREFIX + id, true)
+        }
+        editor.apply()
+    }
+
+    fun isPerfChartEnabled(c: Context, chartId: String): Boolean =
+        prefs(c).getBoolean(KEY_CHART_VIS_PREFIX + chartId, true)
+
+    fun setPerfChartEnabled(c: Context, chartId: String, enabled: Boolean) {
+        prefs(c).edit().putBoolean(KEY_CHART_VIS_PREFIX + chartId, enabled).apply()
     }
 
     fun setupWizardSkipped(c: Context): Boolean =

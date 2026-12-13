@@ -17,6 +17,7 @@ import android.provider.DocumentsContract
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -71,6 +72,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     private lateinit var tvNonRootDetectDetail: TextView
     private lateinit var cardModeTermuxMissing: View
     private lateinit var cardModeNonRootGuide: View
+    private lateinit var cbModeTermuxCmdDone: CheckBox
     private lateinit var tvModeNonRootChecklist: TextView
     private lateinit var tvModeNonRootCmd: TextView
     private lateinit var llModeAuthStatus: View
@@ -144,6 +146,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     // State
     private var selectedLaunchMode: TransportMode = TransportMode.ROOT
     private var lastModeProbe: SetupWizardLogic.ModeProbe? = null
+    private var nonRootCmdConfirmed = false
     private var modeAuthorizing = false
     private var pendingContinueAfterTermuxPerm = false
 
@@ -352,6 +355,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         tvNonRootDetectDetail = findViewById(R.id.tvNonRootDetectDetail)
         cardModeTermuxMissing = findViewById(R.id.cardModeTermuxMissing)
         cardModeNonRootGuide = findViewById(R.id.cardModeNonRootGuide)
+        cbModeTermuxCmdDone = findViewById(R.id.cbModeTermuxCmdDone)
         tvModeNonRootChecklist = findViewById(R.id.tvModeNonRootChecklist)
         tvModeNonRootCmd = findViewById(R.id.tvModeNonRootCmd)
         llModeAuthStatus = findViewById(R.id.llModeAuthStatus)
@@ -480,6 +484,10 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             } else {
                 Toast.makeText(this, "未安装 Termux", Toast.LENGTH_SHORT).show()
             }
+        }
+        cbModeTermuxCmdDone.setOnCheckedChangeListener { _, checked ->
+            nonRootCmdConfirmed = checked
+            lastModeProbe?.let { renderModeSelectionUi(it) }
         }
         btnStepModeConfirm.setOnClickListener { confirmAndAuthorizeSelectedMode() }
 
@@ -675,6 +683,12 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         if (initialSelection) {
             val prev = RootShell.preferredMode()
             selectedLaunchMode = SetupWizardLogic.recommendLaunchMode(probe, prev)
+            // Only pre-check step 1 if user was ALREADY successfully using Non-Root and not recovering from an external-apps failure
+            val brokenExternalApps = brokenReasonText?.contains("allow-external-apps") == true ||
+                brokenReasonText?.contains("外部调用") == true ||
+                brokenReasonText?.contains("拒绝") == true
+            nonRootCmdConfirmed = (prev == TransportMode.TERMUX_NON_ROOT && probe.hasRunCommandPerm && !brokenExternalApps)
+            cbModeTermuxCmdDone.isChecked = nonRootCmdConfirmed
         }
         renderModeSelectionUi(probe)
     }
@@ -739,9 +753,14 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             cardModeTermuxMissing.visibility = if (probe.termuxInstalled) View.GONE else View.VISIBLE
             cardModeNonRootGuide.visibility = if (probe.termuxInstalled) View.VISIBLE else View.GONE
             if (probe.termuxInstalled) {
-                val permStep = if (probe.hasRunCommandPerm) "① RUN_COMMAND 权限：已授予" else "① RUN_COMMAND 权限：待授予（点击下方按钮时弹出系统授权）"
-                val extStep = "② 在 Termux 中粘贴执行下方命令启用 allow-external-apps = true（若已开启可直接点下方按钮验证）"
-                tvModeNonRootChecklist.text = "$permStep\n$extStep"
+                tvModeNonRootChecklist.text = when {
+                    !nonRootCmdConfirmed ->
+                        "请先完成第 1 步（在 Termux 粘贴执行命令）并勾选上方确认，再点下方按钮弹出授权框并校验通信。"
+                    !probe.hasRunCommandPerm ->
+                        "第 1 步已确认。点击下方按钮将弹出系统 RUN_COMMAND 授权框，允许后立即自动校验 Termux 通信。"
+                    else ->
+                        "第 1 步已确认且已授予 RUN_COMMAND 权限。点击下方按钮立即校验 Termux 通信是否畅通。"
+                }
             }
         } else {
             cardModeTermuxMissing.visibility = View.GONE
@@ -755,6 +774,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         val probe = lastModeProbe
         if (modeAuthorizing) {
             btnStepModeConfirm.isEnabled = false
+            btnStepModeConfirm.alpha = 0.55f
             btnStepModeConfirm.text = "正在等待权限确认…"
             return
         }
@@ -769,14 +789,18 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             if (probe?.termuxInstalled != true) {
                 btnStepModeConfirm.isEnabled = false
                 btnStepModeConfirm.text = "请先安装 Termux 后重新检测"
+            } else if (!nonRootCmdConfirmed) {
+                btnStepModeConfirm.isEnabled = false
+                btnStepModeConfirm.text = "请先完成第 1 步并在上方勾选确认"
             } else if (!probe.hasRunCommandPerm) {
                 btnStepModeConfirm.isEnabled = true
-                btnStepModeConfirm.text = "授予 Termux 权限并继续"
+                btnStepModeConfirm.text = "第 2 步：弹窗授权并校验通信"
             } else {
                 btnStepModeConfirm.isEnabled = true
-                btnStepModeConfirm.text = "验证 Termux 通道并继续"
+                btnStepModeConfirm.text = "校验 Termux 通信并继续"
             }
         }
+        btnStepModeConfirm.alpha = if (btnStepModeConfirm.isEnabled) 1f else 0.45f
     }
 
     private fun showModeAuthStatus(loading: Boolean, isError: Boolean, message: String) {
@@ -802,6 +826,14 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             val nr = RootShell.nonRoot()
             if (nr == null || !nr.isTermuxInstalled()) {
                 showModeAuthStatus(loading = false, isError = true, message = "未检测到 Termux，请先安装并打开一次 Termux 后再点「重新检测」。")
+                return
+            }
+            if (!nonRootCmdConfirmed) {
+                showModeAuthStatus(
+                    loading = false,
+                    isError = true,
+                    message = "请先复制上方命令并在 Termux 中粘贴执行，完成后勾选确认框再进行弹窗授权与通信校验。"
+                )
                 return
             }
             if (!nr.hasRunCommandPermission()) {
