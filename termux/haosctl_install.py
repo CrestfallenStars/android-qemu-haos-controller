@@ -412,6 +412,8 @@ def validate_image_magic(file_path):
     if head_l.startswith((b"<!doctype", b"<html", b"<?xml", b"<head", b"404 ", b"error ")):
         return False, "下载到的文件是 HTML/错误页而非 HAOS 镜像（请检查下载链接或镜像源）"
     low = file_path.lower()
+    if low.endswith(".part"):
+        low = low[:-5]
     if low.endswith(".xz"):
         if not head.startswith(b"\xfd7zXZ\x00"):
             return False, "文件扩展名为 .xz 但文件头不是合法 XZ 压缩包"

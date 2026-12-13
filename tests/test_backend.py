@@ -592,11 +592,15 @@ class TestHaosctlInstall(unittest.TestCase):
         self.assertFalse(d2["reset"])
 
     def test_download_resume_from_partial_file_and_cancel_cleans_tmp(self):
+        import hashlib
         import http.server
         import lzma
         import threading
 
-        payload = lzma.compress(b"A" * 65536)
+        # Deterministic incompressible payload so the .xz archive exceeds validate_image_magic's 512-byte floor
+        raw_blob = b"".join(hashlib.sha256(f"haos-chunk-{i}".encode()).digest() for i in range(64))
+        payload = lzma.compress(raw_blob)
+        self.assertGreater(len(payload), 512)
         half = len(payload) // 2
 
         class RangeHandler(http.server.BaseHTTPRequestHandler):
