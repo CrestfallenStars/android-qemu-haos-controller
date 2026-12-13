@@ -1,4 +1,4 @@
-# Android QEMU HAOS Controller
+# Home Assistant OS Android Manager
 
 English | [简体中文](./README.zh-CN.md)
 
@@ -42,7 +42,7 @@ In Non-Root mode, the app communicates with Termux over `RUN_COMMAND` to launch 
 ### Option 1: Built-in Setup Wizard (Recommended)
 
 1. Install Termux from F-Droid or GitHub Releases, then open Termux once so its initial bootstrap finishes.
-2. Download and install the latest APK from [GitHub Releases](https://github.com/CrestfallenStars/android-qemu-haos-controller/releases).
+2. Download and install the latest APK from [GitHub Releases](https://github.com/CrestfallenStars/home-assistant-os-android-manager/releases).
 3. Open HAOS Controller. The setup wizard guides you through:
    - Choosing Root or Non-Root mode (in Non-Root mode, copy and run the `allow-external-apps = true` snippet in Termux before granting `RUN_COMMAND`).
    - Running the environment preflight check and deploying bundled Termux scripts (verified by SHA-256).

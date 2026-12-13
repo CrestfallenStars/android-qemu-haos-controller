@@ -1,4 +1,4 @@
-# Android QEMU HAOS Controller
+# Home Assistant OS Android Manager
 
 [English](./README.md) | 简体中文
 
@@ -42,7 +42,7 @@ Android 应用只负责薄前端交互，不打包也不自编译 QEMU 二进制
 ### 方式一：应用内置安装向导（推荐）
 
 1. 从 F-Droid 或 GitHub Releases 安装 Termux，并至少打开一次完成初始环境解压。
-2. 前往 [GitHub Releases](https://github.com/CrestfallenStars/android-qemu-haos-controller/releases) 下载并安装最新 APK。
+2. 前往 [GitHub Releases](https://github.com/CrestfallenStars/home-assistant-os-android-manager/releases) 下载并安装最新 APK。
 3. 打开 HAOS 控制器，按向导步骤操作：
    - 选择 Root 或非 Root 模式（非 Root 模式需先按提示在 Termux 内执行一次 `allow-external-apps = true`，再授予 `RUN_COMMAND` 权限）。
    - 执行环境体检并原子部署内置 Termux 脚本（带 SHA-256 校验）。

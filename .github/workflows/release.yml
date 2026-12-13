@@ -79,7 +79,7 @@ jobs:
               -alias haosctl-ci \
               -storepass haosctl-ci-pass \
               -keypass haosctl-ci-pass \
-              -dname "CN=HAOS Controller CI, OU=Release, O=android-qemu-haos-controller, L=Unknown, S=Unknown, C=US"
+              -dname "CN=HAOS Manager CI, OU=Release, O=home-assistant-os-android-manager, L=Unknown, S=Unknown, C=US"
             echo "RELEASE_KEYSTORE_PATH=${KS_PATH}" >> "$GITHUB_ENV"
             echo "RELEASE_KEYSTORE_PASSWORD=haosctl-ci-pass" >> "$GITHUB_ENV"
             echo "RELEASE_KEY_ALIAS=haosctl-ci" >> "$GITHUB_ENV"
@@ -129,7 +129,7 @@ jobs:
           TAG="${{ steps.meta.outputs.tag }}"
           SIGN_MODE="${{ steps.sign.outputs.signing_mode }}"
           {
-            echo "## Android QEMU HAOS Controller ${TAG}"
+            echo "## Home Assistant OS Android Manager ${TAG}"
             echo ""
             echo "### Artifacts"
             echo "- \`haos-controller-${TAG}.apk\` — Release APK (R8 minified, package \`com.haos.ctl\`)"
@@ -162,7 +162,7 @@ jobs:
             gh release edit "$TAG" --notes-file "${RUNNER_TEMP}/release_notes.md" $PRERELEASE_FLAG
           else
             gh release create "$TAG" dist/* \
-              --title "Android QEMU HAOS Controller ${TAG}" \
+              --title "Home Assistant OS Android Manager ${TAG}" \
               --notes-file "${RUNNER_TEMP}/release_notes.md" \
               $PRERELEASE_FLAG
           fi
