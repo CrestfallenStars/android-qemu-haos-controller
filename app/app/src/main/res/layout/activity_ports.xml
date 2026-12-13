@@ -21,7 +21,7 @@
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:background="@drawable/bg_back_button"
-            android:contentDescription="返回"
+            android:contentDescription="@string/cd_back"
             android:padding="8dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_arrow_back" />
@@ -32,14 +32,14 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="10dp"
-            android:text="端口转发" />
+            android:text="@string/ports_title" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnEdit"
             style="@style/LinkButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="编辑" />
+            android:text="@string/common_edit" />
     </LinearLayout>
 
     <View
@@ -61,7 +61,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="宿主端口是手机侧监听的端口；guest 端口是 HAOS 内服务的端口。QEMU 启动时按此表建立转发，运行中修改需重启 QEMU 才生效。"
+                android:text="@string/ports_desc"
                 android:textSize="12sp"
                 android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
@@ -72,7 +72,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="读取中…" />
+                android:text="@string/common_reading" />
 
             <LinearLayout
                 android:id="@+id/llPorts"
@@ -88,7 +88,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:visibility="gone"
-                android:text="+ 添加端口转发" />
+                android:text="@string/ports_btn_add" />
 
             <TextView
                 android:id="@+id/tvMsg"
@@ -116,7 +116,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="取消" />
+            android:text="@string/common_cancel" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSave"
@@ -125,6 +125,6 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="10dp"
-            android:text="保存到配置" />
+            android:text="@string/ports_btn_save" />
     </LinearLayout>
 </LinearLayout>

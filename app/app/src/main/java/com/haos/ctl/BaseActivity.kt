@@ -28,6 +28,7 @@ open class BaseActivity : AppCompatActivity() {
 
     private var appliedFontGeneration = -1
     private var appliedDarkMode = false
+    private var appliedLanguage = ""
     private var currentPalette: ThemePalette? = null
     private var refPalette: ThemePalette? = null
     private var themedResContext: Context? = null
@@ -48,18 +49,12 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        val context = if (UiPrefs.followSystemFontScale(newBase)) {
-            newBase
-        } else {
-            val config = Configuration(newBase.resources.configuration)
-            config.fontScale = UiPrefs.fontScale(newBase)
-            newBase.createConfigurationContext(config)
-        }
-        super.attachBaseContext(context)
+        super.attachBaseContext(HaosApp.wrapContext(newBase, applyFontScale = true))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         appliedFontGeneration = UiPrefs.fontGeneration(this)
+        appliedLanguage = UiPrefs.language(this)
         setTheme(if (UiPrefs.useCustomFont(this)) R.style.AppTheme_CustomFont else R.style.AppTheme)
         super.onCreate(savedInstanceState)
 
@@ -83,6 +78,12 @@ open class BaseActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val lang = UiPrefs.language(this)
+        if (lang != appliedLanguage) {
+            appliedLanguage = lang
+            recreate()
+            return
+        }
         val generation = UiPrefs.fontGeneration(this)
         if (generation != appliedFontGeneration) {
             appliedFontGeneration = generation

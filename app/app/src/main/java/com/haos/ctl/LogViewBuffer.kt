@@ -46,7 +46,7 @@ class LogViewBuffer(private val maxChars: Int = DEFAULT_MAX_CHARS) {
 
     fun displayText(): String = when {
         clearedView && buffer.isEmpty() -> CLEARED_PLACEHOLDER
-        buffer.isBlank() -> "（空）"
+        buffer.isBlank() -> HaosApp.str(R.string.logs_buf_empty, "(Empty)")
         trimmed -> TRUNCATED_PREFIX + buffer.toString()
         else -> buffer.toString()
     }
@@ -129,8 +129,12 @@ class LogViewBuffer(private val maxChars: Int = DEFAULT_MAX_CHARS) {
 
     companion object {
         const val DEFAULT_MAX_CHARS = 120_000
-        const val TRUNCATED_PREFIX = "…（较早日志已截断）\n"
-        const val CLEARED_PLACEHOLDER =
-            "已清空当前展示（宿主机原日志文件未受影响）。点击「刷新」接收新日志，或点击「重载」拉取历史基线。"
+        val TRUNCATED_PREFIX: String
+            get() = HaosApp.str(R.string.logs_buf_truncated, "…(earlier log lines trimmed)\n")
+        val CLEARED_PLACEHOLDER: String
+            get() = HaosApp.str(
+                R.string.logs_buf_cleared,
+                "Screen cleared (host log file untouched). Tap Refresh for new output or Reload to fetch baseline lines."
+            )
     }
 }

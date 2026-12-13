@@ -57,17 +57,22 @@ class LogsFragment : Fragment() {
     private lateinit var btnJumpLatest: ImageButton
     private lateinit var svLog: ScrollView
 
-    private val sources = listOf("串口日志", "mDNS 日志")
     private val sourceKeys = listOf("serial", "mdns")
-
-    private val lineLabels = listOf("最近 100 行", "最近 200 行", "最近 500 行", "最近 1000 行")
     private val lineValues = listOf(100, 200, 500, 1000)
+    private val autoValues = listOf(0, 3000, 5000, 10000)
 
-    private val autoChoices = listOf(
-        Choice("关闭", 0),
-        Choice("3 秒", 3000),
-        Choice("5 秒", 5000),
-        Choice("10 秒", 10000)
+    private fun sourceLabels(): List<String> = listOf(
+        getString(R.string.logs_src_serial),
+        getString(R.string.logs_src_mdns)
+    )
+
+    private fun lineLabels(): List<String> = lineValues.map { getString(R.string.logs_lines_fmt, it) }
+
+    private fun autoChoices(): List<Choice> = listOf(
+        Choice(getString(R.string.common_off), 0),
+        Choice(getString(R.string.logs_auto_sec, 3), 3000),
+        Choice(getString(R.string.logs_auto_sec, 5), 5000),
+        Choice(getString(R.string.logs_auto_sec, 10), 10000)
     )
 
     private var sourceIndex = 0
@@ -212,37 +217,40 @@ class LogsFragment : Fragment() {
 
     private fun bindRows(view: View) {
         view.findViewById<View>(R.id.rowSource).setOnClickListener {
-            pick("日志类型", sources.mapIndexed { i, s -> Choice(s, i) }, sourceIndex) { idx ->
+            val labels = sourceLabels()
+            pick(getString(R.string.logs_lbl_source), labels.mapIndexed { i, s -> Choice(s, i) }, sourceIndex) { idx ->
                 if (idx != sourceIndex) {
                     sourceIndex = idx
-                    tvSourceValue.text = sources[idx]
+                    tvSourceValue.text = labels[idx]
                     updateConfigSummary()
                     reloadAll()
                 }
             }
         }
         view.findViewById<View>(R.id.rowLines).setOnClickListener {
-            pick("初始行数", lineLabels.mapIndexed { i, l -> Choice(l, i) }, linesIndex) { idx ->
+            val labels = lineLabels()
+            pick(getString(R.string.logs_lbl_lines), labels.mapIndexed { i, l -> Choice(l, i) }, linesIndex) { idx ->
                 if (idx != linesIndex) {
                     linesIndex = idx
-                    tvLinesValue.text = lineLabels[idx]
+                    tvLinesValue.text = labels[idx]
                     updateConfigSummary()
                     reloadAll()
                 }
             }
         }
         view.findViewById<View>(R.id.rowAuto).setOnClickListener {
-            pick("自动刷新", autoChoices, autoIndex) { idx ->
+            val choices = autoChoices()
+            pick(getString(R.string.logs_lbl_auto), choices, autoIndex) { idx ->
                 autoIndex = idx
-                tvAutoValue.text = autoChoices[idx].label
+                tvAutoValue.text = choices[idx].label
                 if (autoMs() > 0) startAuto() else stopAuto()
                 updateConfigSummary()
                 renderInfo()
             }
         }
-        tvSourceValue.text = sources[sourceIndex]
-        tvLinesValue.text = lineLabels[linesIndex]
-        tvAutoValue.text = autoChoices[autoIndex].label
+        tvSourceValue.text = sourceLabels()[sourceIndex]
+        tvLinesValue.text = lineLabels()[linesIndex]
+        tvAutoValue.text = autoChoices()[autoIndex].label
         view.findViewById<View>(R.id.rowSettingsHeader).setOnClickListener { toggleSettings() }
         applySettingsExpanded(animate = false)
     }
@@ -339,8 +347,17 @@ class LogsFragment : Fragment() {
     }
 
     private fun updateConfigSummary() {
-        val auto = if (autoMs() > 0) "自动 ${autoChoices[autoIndex].label}" else "手动"
-        tvConfigSummary.text = "${sources[sourceIndex]} · ${lineValues[linesIndex]} 行 · $auto"
+        val auto = if (autoMs() > 0) {
+            getString(R.string.logs_summary_auto, autoChoices()[autoIndex].label)
+        } else {
+            getString(R.string.logs_summary_manual)
+        }
+        tvConfigSummary.text = getString(
+            R.string.logs_config_summary,
+            sourceLabels()[sourceIndex],
+            lineValues[linesIndex],
+            auto
+        )
     }
 
     private fun pick(title: String, choices: List<Choice>, checkedIndex: Int, onPick: (Int) -> Unit) {
@@ -351,11 +368,11 @@ class LogsFragment : Fragment() {
                 dialog.dismiss()
                 onPick(which)
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(R.string.common_cancel, null)
             .show()
     }
 
-    private fun autoMs(): Int = autoChoices.getOrElse(autoIndex) { autoChoices[0] }.value
+    private fun autoMs(): Int = autoValues.getOrElse(autoIndex) { 0 }
     private fun autoEnabled(): Boolean = autoMs() > 0 && isAdded && !isHidden
 
     private fun startAuto() {
@@ -373,7 +390,9 @@ class LogsFragment : Fragment() {
         btnFullscreen.setImageResource(
             if (fullscreen) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen_enter
         )
-        btnFullscreen.contentDescription = if (fullscreen) "退出全屏" else "全屏"
+        btnFullscreen.contentDescription = getString(
+            if (fullscreen) R.string.logs_cd_exit_fullscreen else R.string.logs_cd_fullscreen
+        )
     }
 
     private fun exitFullscreenImmediately() {
@@ -480,7 +499,7 @@ class LogsFragment : Fragment() {
         svLog.scrollTo(0, 0)
         programmaticScroll = false
         setJumpButtonShown(false, animate = true)
-        tvLogInfo.text = "已清屏 · 0 字符 · $lastAt"
+        tvLogInfo.text = getString(R.string.logs_cleared_info, lastAt)
     }
 
     /** Reset to a fresh baseline and load immediately (even when auto-refresh is enabled). */
@@ -498,15 +517,15 @@ class LogsFragment : Fragment() {
         if (loading) return
         val gen = generation
         val which = sourceKeys.getOrElse(sourceIndex) { "serial" }
-        val sourceLabel = sources.getOrElse(sourceIndex) { which }
+        val sourceLabel = sourceLabels().getOrElse(sourceIndex) { which }
         val baselineLines = lineCount()
         val useOffset = logBuf.offset
         loading = true
         btnRefresh.isEnabled = false
         btnReload.isEnabled = false
-        if (useOffset < 0 && autoMs() == 0) tvLogInfo.text = "加载中…"
+        if (useOffset < 0 && autoMs() == 0) tvLogInfo.text = getString(R.string.common_loading)
 
-        val label = if (useOffset < 0) "重载日志" else "增量日志"
+        val label = if (useOffset < 0) "logs-reload" else "logs-tail"
         Actions.read(label, { HaosCtl.logTail(which, useOffset, baselineLines) }) { r ->
             if (gen != generation) return@read
             loading = false
@@ -516,7 +535,7 @@ class LogsFragment : Fragment() {
 
             val d = if (r.ok) LogDelta.parse(r.out) else null
             if (d == null) {
-                tvLogInfo.text = "读取失败 rc=${r.code}\n" + r.text().take(500)
+                tvLogInfo.text = getString(R.string.common_read_failed, r.code, r.text().take(500))
                 return@read
             }
 
@@ -712,36 +731,30 @@ class LogsFragment : Fragment() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun renderInfo(
-        sourceLabel: String = sources.getOrElse(sourceIndex) { "串口日志" },
+        sourceLabel: String = sourceLabels().getOrElse(sourceIndex) { getString(R.string.logs_src_serial) },
         baselineLines: Int = lineCount()
     ) {
         if (lastAt.isEmpty()) return
         if (logBuf.clearedView && logBuf.isEmpty) {
-            tvLogInfo.text = "已清屏 · 0 字符 · $lastAt"
+            tvLogInfo.text = getString(R.string.logs_cleared_info, lastAt)
             return
         }
         val sb = StringBuilder(sourceLabel)
-        sb.append(" · 最近 ").append(baselineLines).append(" 行")
-        if (logBuf.lastDelta > 0) sb.append(" · +").append(logBuf.lastDelta).append(" 字符")
-        if (logBuf.trimmed) sb.append(" · 已截断")
-        sb.append(" · 共 ").append(logBuf.length).append(" 字符 · ").append(lastAt)
-        val auto = autoChoices.getOrElse(autoIndex) { autoChoices[0] }
-        if (auto.value > 0) sb.append(" · 自动 ").append(auto.label)
+        sb.append(getString(R.string.logs_info_lines, baselineLines))
+        if (logBuf.lastDelta > 0) sb.append(getString(R.string.logs_info_delta, logBuf.lastDelta))
+        if (logBuf.trimmed) sb.append(getString(R.string.logs_info_trimmed))
+        sb.append(getString(R.string.logs_info_total, logBuf.length, lastAt))
+        val choices = autoChoices()
+        val auto = choices.getOrElse(autoIndex) { choices[0] }
+        if (auto.value > 0) sb.append(getString(R.string.logs_info_auto, auto.label))
         tvLogInfo.text = sb.toString()
     }
 
     private fun showHelp() {
         alertDialogBuilder()
-            .setTitle("日志说明")
-            .setMessage(
-                "日志采用字节偏移增量读取：初始行数决定首次/重载基线，之后仅拉取新增字节。\n\n" +
-                    "• 展开「日志设置」可切换串口/mDNS 日志、初始行数与自动刷新周期；\n" +
-                    "• 点击「清屏」仅清空 App 当前展示视图并保留偏移，绝不改动宿主机原始日志文件；\n" +
-                    "• 上滑自动暂停跟随，刷新时稳定保持当前阅读位置；滚回底部或点击底部居中图标回到最新；\n" +
-                    "• 点击日志面板右上角图标可平滑切换全屏阅读；\n" +
-                    "• 语法着色在后台线程执行，仅高亮最近 8 万字符以保持流畅。"
-            )
-            .setPositiveButton("知道了", null)
+            .setTitle(R.string.logs_help_title)
+            .setMessage(R.string.logs_help_body)
+            .setPositiveButton(R.string.common_got_it, null)
             .show()
     }
 
@@ -749,8 +762,9 @@ class LogsFragment : Fragment() {
     private fun share() {
         val ctx = requireContext()
         if (logBuf.isEmpty) {
-            Toast.makeText(ctx, "当前没有可分享的日志", Toast.LENGTH_SHORT).show()
-            tvLogInfo.text = "当前没有可分享的日志"
+            val emptyMsg = getString(R.string.logs_nothing_to_share)
+            Toast.makeText(ctx, emptyMsg, Toast.LENGTH_SHORT).show()
+            tvLogInfo.text = emptyMsg
             return
         }
         val text = logBuf.text()
@@ -762,13 +776,13 @@ class LogsFragment : Fragment() {
             val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "HAOS 日志 ($srcName)")
+                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.logs_share_subject, srcName))
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(intent, "分享日志"))
+            startActivity(Intent.createChooser(intent, getString(R.string.logs_share_chooser)))
         } catch (e: Exception) {
-            tvLogInfo.text = "无法分享：${e.message}"
+            tvLogInfo.text = getString(R.string.logs_share_failed, e.message.orEmpty())
         }
     }
 

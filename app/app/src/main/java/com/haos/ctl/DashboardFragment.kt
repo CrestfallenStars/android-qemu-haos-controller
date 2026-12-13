@@ -161,27 +161,27 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
             )
         }
         btnStatusRefresh.setOnClickListener {
-            btnStatusRefresh.text = "刷新中…"
+            btnStatusRefresh.text = getString(R.string.dash_btn_refreshing)
             StatusStore.refresh()
         }
         btnToggle.setOnClickListener { toggle() }
         view.findViewById<View>(R.id.btnOpenUi).setOnClickListener { openUi() }
         view.findViewById<View>(R.id.btnRestart).setOnClickListener {
             confirm(
-                "重启 HAOS（重建 QEMU）",
-                "将停止当前 QEMU 并按最新 app.config.json 重新启动，HA 约需 10–20 分钟恢复。",
-                "重启"
+                getString(R.string.dash_confirm_restart_title),
+                getString(R.string.dash_confirm_restart_msg),
+                getString(R.string.dash_confirm_restart_btn)
             ) {
-                runAction("重启") { HaosCtl.restart() }
+                runAction(getString(R.string.dash_confirm_restart_btn)) { HaosCtl.restart() }
             }
         }
         view.findViewById<View>(R.id.btnReset).setOnClickListener {
             confirm(
-                "强制复位",
-                "等价于 monitor system_reset（不重建 QEMU 进程，不加载新启动参数），会立即中断当前 HA 会话。",
-                "复位"
+                getString(R.string.dash_confirm_reset_title),
+                getString(R.string.dash_confirm_reset_msg),
+                getString(R.string.dash_confirm_reset_btn)
             ) {
-                runAction("强制复位") { HaosCtl.reset() }
+                runAction(getString(R.string.dash_btn_reset)) { HaosCtl.reset() }
             }
         }
         applyDashboardCardLayout()
@@ -252,12 +252,12 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         tvState.setTextColor(toneColor(phase.tone))
         tvSub.text = phase.hint
         tvSub.visibility = if (phase.hint.isBlank()) View.GONE else View.VISIBLE
-        btnStatusRefresh.text = "立即刷新"
+        btnStatusRefresh.text = getString(R.string.dash_btn_refresh_now)
 
         applyDashboardCardLayout()
 
         if (st == null) {
-            tvHaBadge.text = "HA 网页 —"
+            tvHaBadge.text = getString(R.string.dash_ha_web_dash)
             haPill(tvHaBadge, 0)
             clearGrid()
             renderPerfCharts(null)
@@ -268,11 +268,11 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         if (!actionBusy) pbBusy.visibility = View.GONE
 
         tvHaBadge.text = when {
-            !st.qemuRunning -> "HA 网页未启动"
-            st.uiHttp in 200..399 -> "HA 网页正常 (${st.uiHttp})"
-            st.uiHttp == 0 && phase.label == "启动中" -> "HA 网页未就绪"
-            st.uiHttp == 0 -> "HA 网页无响应"
-            else -> "HA 网页异常 (${st.uiHttp})"
+            !st.qemuRunning -> getString(R.string.dash_ha_web_stopped)
+            st.uiHttp in 200..399 -> getString(R.string.dash_ha_web_ok, st.uiHttp)
+            st.uiHttp == 0 && phase.kind == StatusPhase.Kind.BOOTING -> getString(R.string.dash_ha_web_booting)
+            st.uiHttp == 0 -> getString(R.string.dash_ha_web_unresponsive)
+            else -> getString(R.string.dash_ha_web_error, st.uiHttp)
         }
         haPill(tvHaBadge, if (st.qemuRunning) st.uiHttp else 0)
 
@@ -287,15 +287,19 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         }
         tvInfoHa.text = when {
             !st.qemuRunning -> "—"
-            st.uiHttp == 0 -> "无响应"
-            st.uiHttp in 200..399 -> "正常 (${st.uiHttp})"
-            else -> "异常 (${st.uiHttp})"
+            st.uiHttp == 0 -> getString(R.string.dash_web_no_resp)
+            st.uiHttp in 200..399 -> getString(R.string.dash_web_ok, st.uiHttp)
+            else -> getString(R.string.dash_web_err, st.uiHttp)
         }
-        tvInfoSshd.text = if (st.sshdRunning) "运行" else "停止"
-        tvInfoMdns.text = if (st.mdnsRunning) "运行 · ${st.mdnsServices} 条" else "已停止"
+        tvInfoSshd.text = getString(if (st.sshdRunning) R.string.common_running else R.string.common_stopped)
+        tvInfoMdns.text = if (st.mdnsRunning) {
+            getString(R.string.dash_mdns_running_count, st.mdnsServices)
+        } else {
+            getString(R.string.common_stopped)
+        }
 
         val listening = st.ports.count { it.listening }
-        tvInfoPorts.text = if (st.ports.isEmpty()) "—" else "$listening/${st.ports.size} 可达"
+        tvInfoPorts.text = if (st.ports.isEmpty()) "—" else getString(R.string.dash_ports_reachable, listening, st.ports.size)
 
         val swapUsed = (st.swapTotalMb - st.swapFreeMb).coerceAtLeast(0)
         tvInfoSwap.text = when {
@@ -304,7 +308,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
             else -> "${st.qemuSwapMb} MB"
         }
         tvPhoneSwap.text = if (st.swapTotalMb <= 0) {
-            "未启用"
+            getString(R.string.common_not_enabled)
         } else {
             "${Labels.gb(swapUsed)} / ${Labels.gb(st.swapTotalMb)} GB"
         }
@@ -322,7 +326,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         tvPerfSwap.text = if (st.swapTotalMb > 0) {
             "${Labels.gb(swapUsed)} / ${Labels.gb(st.swapTotalMb)} GB ($swapPct%)"
         } else {
-            "未启用"
+            getString(R.string.common_not_enabled)
         }
         pbSwapUsage.trackColor = color(R.color.progress_track)
         pbSwapUsage.setProgressCompat(swapPct, true)
@@ -330,16 +334,21 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
 
         renderMemState(st, swapUsed, swapPct)
 
-        btnToggle.text = if (st.qemuRunning) "停止" else "启动"
+        btnToggle.text = getString(if (st.qemuRunning) R.string.dash_btn_stop else R.string.dash_btn_start)
         btnToggle.backgroundTintList = ColorStateList.valueOf(
             color(if (st.qemuRunning) R.color.button_danger else R.color.button_primary)
         )
 
-        tvMem.text = "可用 ${st.memAvailMb} MB / 总 ${st.memTotalMb} MB"
+        tvMem.text = getString(R.string.dash_mem_avail_total, st.memAvailMb, st.memTotalMb)
         tvDisk.text = "${st.diskFreeMb} MB"
         tvImage.text = "${st.imageMb} MB"
-        tvBoot.text = "${st.rounds} 轮 · 重启 ${st.reboots} 次 · A_TRY ${if (st.aTry < 0) "n/a" else st.aTry}"
-        tvNet.text = st.lanIp.ifBlank { "未检测到" }
+        tvBoot.text = getString(
+            R.string.dash_boot_rounds_val,
+            st.rounds,
+            st.reboots,
+            if (st.aTry < 0) "n/a" else st.aTry.toString()
+        )
+        tvNet.text = st.lanIp.ifBlank { getString(R.string.common_not_detected) }
         renderHealthColors(st, listening)
         renderPerfCharts(st)
     }
@@ -403,7 +412,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
     private fun renderPerfCharts(st: Status?) {
         val ctx = context ?: return
         val xScale = UiPrefs.perfChartXScale(ctx)
-        tvPerfPanelSub.text = "每 10 秒采样 · X 轴${xScale.shortLabel} · 可在「设置 → 外观」排序或调整间距。"
+        tvPerfPanelSub.text = getString(R.string.dash_perf_sub, xScale.shortLabel)
 
         val samples = PerfHistoryStore.snapshot()
         val label = color(R.color.text_secondary)
@@ -441,7 +450,11 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         val cpuVals = samples.map { it.cpuPct.toFloat() }
         val cpuNow = last.cpuPct
         val cpuPeak = samples.maxOf { it.cpuPct }
-        tvChartCpuLegend.text = if (st?.qemuRunning == false) "已停止" else "当前 $cpuNow% · 峰值 $cpuPeak%"
+        tvChartCpuLegend.text = if (st?.qemuRunning == false) {
+            getString(R.string.common_stopped)
+        } else {
+            getString(R.string.dash_legend_cpu, cpuNow, cpuPeak)
+        }
         tvChartCpuLegend.setTextColor(if (st?.qemuRunning == false) label else higherIsWorse(cpuNow, 60, 85))
         chartCpu.setData(
             timestamps = ts,
@@ -456,9 +469,9 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         val rssVals = samples.map { it.qemuRssMb.toFloat() }
         val qSwapVals = samples.map { it.qemuSwapMb.toFloat() }
         tvChartQemuLegend.text = if (st?.qemuRunning == false) {
-            "已停止"
+            getString(R.string.common_stopped)
         } else {
-            "蓝 常驻 ${last.qemuRssMb}M · 红 换出 ${last.qemuSwapMb}M"
+            getString(R.string.dash_legend_qemu_mem, last.qemuRssMb, last.qemuSwapMb)
         }
         chartQemuMem.setData(
             timestamps = ts,
@@ -475,7 +488,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         // 3. Host RAM % vs Swap %
         val hostMemVals = samples.map { it.hostMemUsedPct.toFloat() }
         val hostSwapVals = samples.map { it.hostSwapUsedPct.toFloat() }
-        tvChartHostLegend.text = "绿 内存 ${last.hostMemUsedPct}% · 黄 Swap ${last.hostSwapUsedPct}%"
+        tvChartHostLegend.text = getString(R.string.dash_legend_host_mem, last.hostMemUsedPct, last.hostSwapUsedPct)
         chartHostMem.setData(
             timestamps = ts,
             series = listOf(
@@ -491,9 +504,9 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         // 4. QEMU Swap Pressure % (Swap / (RSS + Swap))
         val spVals = samples.map { it.qemuSwapPressurePct.toFloat() }
         tvChartSwapPressureLegend.text = if (st?.qemuRunning == false) {
-            "已停止"
+            getString(R.string.common_stopped)
         } else {
-            "换出占比 ${last.qemuSwapPressurePct}%"
+            getString(R.string.dash_legend_swap_pressure, last.qemuSwapPressurePct)
         }
         tvChartSwapPressureLegend.setTextColor(
             if (st?.qemuRunning == false) label else higherIsWorse(last.qemuSwapPressurePct, 35, 60)
@@ -510,7 +523,11 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         // 5. HA Service Health & Port Reachability %
         val healthVals = samples.map { it.serviceHealthPct.toFloat() }
         val portVals = samples.map { it.portsReachablePct.toFloat() }
-        tvChartServiceHealthLegend.text = "绿 综合 ${last.serviceHealthPct}% · 蓝 端口 ${last.portsReachablePct}%"
+        tvChartServiceHealthLegend.text = getString(
+            R.string.dash_legend_service_health,
+            last.serviceHealthPct,
+            last.portsReachablePct
+        )
         chartServiceHealth.setData(
             timestamps = ts,
             series = listOf(
@@ -526,7 +543,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         // 6. HAOS Serial Log Activity Rate (KB/min)
         val logRates = samples.map { it.serialRateKbMin }
         val peakLog = logRates.maxOrNull() ?: 0f
-        tvChartLogActivityLegend.text = String.format("当前 %.1f · 峰值 %.1f KB/分", last.serialRateKbMin, peakLog)
+        tvChartLogActivityLegend.text = getString(R.string.dash_legend_log_rate, last.serialRateKbMin, peakLog)
         chartLogActivity.setData(
             timestamps = ts,
             series = listOf(PerfChartView.Series(logRates, teal, fillArea = true)),
@@ -539,7 +556,11 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         // 7. Storage Free vs HAOS Image Size (MB)
         val freeVals = samples.map { it.diskFreeMb.toFloat() }
         val imgVals = samples.map { it.imageMb.toFloat() }
-        tvChartStorageLegend.text = "蓝 剩余 ${Labels.gb(last.diskFreeMb)}G · 黄 镜像 ${Labels.gb(last.imageMb)}G"
+        tvChartStorageLegend.text = getString(
+            R.string.dash_legend_storage,
+            Labels.gb(last.diskFreeMb),
+            Labels.gb(last.imageMb)
+        )
         chartStorage.setData(
             timestamps = ts,
             series = listOf(
@@ -625,24 +646,24 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
 
         when {
             tight -> {
-                tvMemState.text = "内存紧张"
+                tvMemState.text = getString(R.string.dash_mem_tight)
                 tvMemState.background = themeDrawable(R.drawable.bg_pill_bad)
                 tvMemState.setTextColor(color(R.color.warn))
-                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；手机可用 ${st.memAvailMb} MB，swap 已用 $swapPct%。性能可能下降。"
+                tvMemHint.text = getString(R.string.dash_mem_tight_hint, st.qemuSwapMb, st.memAvailMb, swapPct)
                 tvMemHint.setTextColor(color(R.color.warn))
             }
             normal -> {
-                tvMemState.text = "状况一般"
+                tvMemState.text = getString(R.string.dash_mem_moderate)
                 tvMemState.background = themeDrawable(R.drawable.bg_pill_caution)
                 tvMemState.setTextColor(color(R.color.caution))
-                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；内存尚可，但 swap 已开始使用。"
+                tvMemHint.text = getString(R.string.dash_mem_moderate_hint, st.qemuSwapMb)
                 tvMemHint.setTextColor(color(R.color.caution))
             }
             else -> {
-                tvMemState.text = "内存宽松"
+                tvMemState.text = getString(R.string.dash_mem_healthy)
                 tvMemState.background = themeDrawable(R.drawable.bg_pill_ok)
                 tvMemState.setTextColor(color(R.color.ok))
-                tvMemHint.text = "QEMU 已换出 ${st.qemuSwapMb} MB；手机可用 ${st.memAvailMb} MB，内存宽松。"
+                tvMemHint.text = getString(R.string.dash_mem_healthy_hint, st.qemuSwapMb, st.memAvailMb)
                 tvMemHint.setTextColor(color(R.color.text_secondary))
             }
         }
@@ -666,11 +687,15 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
     private fun toggle() {
         val st = StatusStore.latest().status
         if (st?.qemuRunning == true) {
-            confirm("停止 HAOS", "将执行优雅关机（最长等待 60 秒后强制关闭）。确定继续？", "停止") {
-                runAction("停止") { HaosCtl.stop(false) }
+            confirm(
+                getString(R.string.dash_confirm_stop_title),
+                getString(R.string.dash_confirm_stop_msg),
+                getString(R.string.dash_btn_stop)
+            ) {
+                runAction(getString(R.string.dash_btn_stop)) { HaosCtl.stop(false) }
             }
         } else {
-            runAction("启动") { HaosCtl.start() }
+            runAction(getString(R.string.dash_btn_start)) { HaosCtl.start() }
         }
     }
 
@@ -681,7 +706,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$ip:$port/")))
         } catch (e: Exception) {
-            showActionText("无法打开浏览器：${e.message}")
+            showActionText(getString(R.string.common_open_browser_failed, e.message.orEmpty()))
         }
     }
 
@@ -703,25 +728,29 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
             StatusStore.refresh()
         }
         if (!started) {
-            showActionText("有操作正在执行，请稍候")
+            showActionText(getString(R.string.common_busy_wait))
             return
         }
         actionBusy = true
         pbBusy.visibility = View.VISIBLE
-        showActionText("$label 执行中…")
+        showActionText(getString(R.string.dash_action_running, label))
     }
 
     private fun formatResult(label: String, r: RootShell.Result): String {
-        if (!r.ok) return "$label 失败 rc=${r.code}\n" + r.text()
+        if (!r.ok) return getString(R.string.dash_action_failed, label, r.code, r.text())
         val out = r.out.trim()
-        return if (out.isEmpty()) "$label 完成" else "$label 完成\n" + out.take(4000)
+        return if (out.isEmpty()) {
+            getString(R.string.dash_action_done, label)
+        } else {
+            getString(R.string.dash_action_done_out, label, out.take(4000))
+        }
     }
 
     private fun confirm(title: String, message: String, positive: String, action: () -> Unit) {
         alertDialogBuilder()
             .setTitle(title)
             .setMessage(message)
-            .setNegativeButton("取消", null)
+            .setNegativeButton(R.string.common_cancel, null)
             .setPositiveButton(positive) { _, _ -> action() }
             .show()
     }

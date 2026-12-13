@@ -79,10 +79,10 @@ class PrivilegedShellUserService : IPrivilegedShellService.Stub() {
     private fun handleGrantPermissions(selfPkg: String, output: Array<String?>?): Int {
         val lines = mutableListOf<String>()
         val r1 = runCmd("pm", "grant", selfPkg, TermuxNonRootTransport.PERM_RUN_COMMAND)
-        lines.add(if (r1.first == 0) "RUN_COMMAND: 已授予" else "RUN_COMMAND: ${r1.second.trim().ifBlank { "rc=${r1.first}" }}")
+        lines.add(if (r1.first == 0) "RUN_COMMAND: granted" else "RUN_COMMAND: ${r1.second.trim().ifBlank { "rc=${r1.first}" }}")
         if (Build.VERSION.SDK_INT >= 33) {
             val r2 = runCmd("pm", "grant", selfPkg, "android.permission.POST_NOTIFICATIONS")
-            lines.add(if (r2.first == 0) "POST_NOTIFICATIONS: 已授予" else "POST_NOTIFICATIONS: ${r2.second.trim().ifBlank { "rc=${r2.first}" }}")
+            lines.add(if (r2.first == 0) "POST_NOTIFICATIONS: granted" else "POST_NOTIFICATIONS: ${r2.second.trim().ifBlank { "rc=${r2.first}" }}")
         }
         setOut(output, lines.joinToString("\n"))
         return if (r1.first == 0) 0 else 1
@@ -91,13 +91,13 @@ class PrivilegedShellUserService : IPrivilegedShellService.Stub() {
     private fun handleKeepAliveOptimize(selfPkg: String, output: Array<String?>?): Int {
         val lines = mutableListOf<String>()
         val cmds = listOf(
-            "本应用省电白名单" to arrayOf("dumpsys", "deviceidle", "whitelist", "+$selfPkg"),
-            "Termux 省电白名单" to arrayOf("dumpsys", "deviceidle", "whitelist", "+${TermuxNonRootTransport.TERMUX_PKG}"),
-            "本应用后台放行" to arrayOf("appops", "set", selfPkg, "RUN_ANY_IN_BACKGROUND", "allow"),
-            "Termux 后台运行放行" to arrayOf("appops", "set", TermuxNonRootTransport.TERMUX_PKG, "RUN_IN_BACKGROUND", "allow"),
-            "Termux 任意后台放行" to arrayOf("appops", "set", TermuxNonRootTransport.TERMUX_PKG, "RUN_ANY_IN_BACKGROUND", "allow"),
-            "本应用活跃档位" to arrayOf("am", "set-standby-bucket", selfPkg, "active"),
-            "Termux 活跃档位" to arrayOf("am", "set-standby-bucket", TermuxNonRootTransport.TERMUX_PKG, "active")
+            "App battery whitelist" to arrayOf("dumpsys", "deviceidle", "whitelist", "+$selfPkg"),
+            "Termux battery whitelist" to arrayOf("dumpsys", "deviceidle", "whitelist", "+${TermuxNonRootTransport.TERMUX_PKG}"),
+            "App background allow" to arrayOf("appops", "set", selfPkg, "RUN_ANY_IN_BACKGROUND", "allow"),
+            "Termux RUN_IN_BACKGROUND" to arrayOf("appops", "set", TermuxNonRootTransport.TERMUX_PKG, "RUN_IN_BACKGROUND", "allow"),
+            "Termux RUN_ANY_IN_BACKGROUND" to arrayOf("appops", "set", TermuxNonRootTransport.TERMUX_PKG, "RUN_ANY_IN_BACKGROUND", "allow"),
+            "App active bucket" to arrayOf("am", "set-standby-bucket", selfPkg, "active"),
+            "Termux active bucket" to arrayOf("am", "set-standby-bucket", TermuxNonRootTransport.TERMUX_PKG, "active")
         )
         var okCount = 0
         for ((label, cmd) in cmds) {
@@ -106,7 +106,7 @@ class PrivilegedShellUserService : IPrivilegedShellService.Stub() {
                 okCount++
                 lines.add("✓ $label")
             } else {
-                lines.add("△ $label（${text.trim().ifBlank { "rc=$rc" }}）")
+                lines.add("△ $label (${text.trim().ifBlank { "rc=$rc" }})")
             }
         }
         setOut(output, lines.joinToString("\n"))
@@ -120,10 +120,10 @@ class PrivilegedShellUserService : IPrivilegedShellService.Stub() {
             wl.contains("${TermuxNonRootTransport.TERMUX_PKG},")
         val bucket = runCmd("am", "get-standby-bucket", TermuxNonRootTransport.TERMUX_PKG).second.trim()
         val msg = buildString {
-            append("本应用省电白名单：").append(if (selfInWl) "已加入" else "未加入").append('\n')
-            append("Termux 省电白名单：").append(if (termuxInWl) "已加入" else "未加入").append('\n')
+            append("App battery whitelist: ").append(if (selfInWl) "granted" else "not in whitelist").append('\n')
+            append("Termux battery whitelist: ").append(if (termuxInWl) "granted" else "not in whitelist").append('\n')
             if (bucket.isNotBlank()) {
-                append("Termux Standby Bucket：").append(bucket)
+                append("Termux Standby Bucket: ").append(bucket)
             }
         }
         setOut(output, msg.trim())

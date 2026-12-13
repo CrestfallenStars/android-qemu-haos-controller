@@ -137,8 +137,13 @@ data class Status(
     }
 
     fun summary(): String {
-        if (!qemuRunning) return "已停止"
-        return "运行中 · UI $uiHttp · pid $qemuPid"
+        if (!qemuRunning) return HaosApp.str(R.string.common_stopped, "Stopped")
+        return HaosApp.str(
+            R.string.model_running_summary,
+            "Running · UI %1\$d · pid %2\$d",
+            uiHttp,
+            qemuPid
+        )
     }
 }
 

@@ -26,35 +26,64 @@ object SetupWizardLogic {
         "S6_CONFIGURE"
     )
 
-    val BOOT_MILESTONES = listOf(
-        BootMilestone("uefi", "UEFI / GRUB 引导", "加载 UEFI 固件并选择启动槽位"),
-        BootMilestone("kernel", "Linux 内核启动", "初始化虚拟硬件与串口控制台"),
-        BootMilestone("first_boot_resize", "数据分区自动扩容", "首次启动会扩容并自动重启一次（正常现象）"),
-        BootMilestone("multi_user", "HAOS 与 Docker 就绪", "系统服务启动完成，唤醒 Supervisor"),
-        BootMilestone("supervisor_pulling", "拉取 HA Core 镜像", "TCG 模拟下下载解包约需 30–90 分钟"),
-        BootMilestone("ready", "Home Assistant 就绪", "Web UI 返回 HTTP 200，可打开配置向导")
-    )
+    val BOOT_MILESTONES: List<BootMilestone>
+        get() = listOf(
+            BootMilestone(
+                "uefi",
+                HaosApp.str(R.string.wiz_ms_uefi_title, "UEFI / GRUB Boot"),
+                HaosApp.str(R.string.wiz_ms_uefi_sub, "Loading UEFI firmware and selecting boot slot")
+            ),
+            BootMilestone(
+                "kernel",
+                HaosApp.str(R.string.wiz_ms_kernel_title, "Linux Kernel Boot"),
+                HaosApp.str(R.string.wiz_ms_kernel_sub, "Initializing virtual hardware and serial console")
+            ),
+            BootMilestone(
+                "first_boot_resize",
+                HaosApp.str(R.string.wiz_ms_resize_title, "Data Partition Auto-Resize"),
+                HaosApp.str(R.string.wiz_ms_resize_sub, "First boot expands storage and reboots once automatically")
+            ),
+            BootMilestone(
+                "multi_user",
+                HaosApp.str(R.string.wiz_ms_multi_title, "HAOS & Docker Ready"),
+                HaosApp.str(R.string.wiz_ms_multi_sub, "System services up; waking Supervisor")
+            ),
+            BootMilestone(
+                "supervisor_pulling",
+                HaosApp.str(R.string.wiz_ms_pull_title, "Pulling HA Core Image"),
+                HaosApp.str(R.string.wiz_ms_pull_sub, "Downloading and unpacking (~30–90 min under TCG)")
+            ),
+            BootMilestone(
+                "ready",
+                HaosApp.str(R.string.wiz_ms_ready_title, "Home Assistant Ready"),
+                HaosApp.str(R.string.wiz_ms_ready_sub, "Web UI returned HTTP 200; ready for onboarding")
+            )
+        )
 
     fun stageTitle(id: String): String = when (id) {
-        "S0_PREFLIGHT" -> "S0 · 环境预检"
-        "S1_BOOTSTRAP" -> "S1 · 部署控制脚本"
-        "S2_PACKAGES" -> "S2 · 安装 Termux 依赖"
-        "S3_BUILD_MDNS" -> "S3 · 编译 mDNS 广播器"
-        "S4_ACQUIRE_IMAGE" -> "S4 · 获取 HAOS 镜像"
-        "S5_PREPARE_IMAGE" -> "S5 · 转换镜像与 UEFI 引导"
-        "S6_CONFIGURE" -> "S6 · 生成配置与自检"
-        "S7_FIRST_BOOT" -> "S7 · 首次启动"
+        "S0_PREFLIGHT" -> HaosApp.str(R.string.wiz_stage_s0, "S0 · Preflight Check")
+        "S1_BOOTSTRAP" -> HaosApp.str(R.string.wiz_stage_s1, "S1 · Deploy Control Scripts")
+        "S2_PACKAGES" -> HaosApp.str(R.string.wiz_stage_s2, "S2 · Install Termux Packages")
+        "S3_BUILD_MDNS" -> HaosApp.str(R.string.wiz_stage_s3, "S3 · Build mDNS Responder")
+        "S4_ACQUIRE_IMAGE" -> HaosApp.str(R.string.wiz_stage_s4, "S4 · Acquire HAOS Image")
+        "S5_PREPARE_IMAGE" -> HaosApp.str(R.string.wiz_stage_s5, "S5 · Convert Image & UEFI Boot")
+        "S6_CONFIGURE" -> HaosApp.str(R.string.wiz_stage_s6, "S6 · Generate Config & Check")
+        "S7_FIRST_BOOT" -> HaosApp.str(R.string.wiz_stage_s7, "S7 · First Boot")
         else -> id
     }
 
     fun stageStatusLabel(status: String, progressPct: Int): String = when (status) {
-        "done" -> "完成"
-        "skipped" -> "跳过"
-        "warn" -> "警告"
-        "failed" -> "失败"
-        "cancelled" -> "已取消"
-        "running" -> if (progressPct in 1..99) "进行中 $progressPct%" else "进行中"
-        else -> "等待"
+        "done" -> HaosApp.str(R.string.wiz_st_done, "Done")
+        "skipped" -> HaosApp.str(R.string.wiz_st_skipped, "Skipped")
+        "warn" -> HaosApp.str(R.string.wiz_st_warn, "Warning")
+        "failed" -> HaosApp.str(R.string.wiz_st_failed, "Failed")
+        "cancelled" -> HaosApp.str(R.string.wiz_st_cancelled, "Cancelled")
+        "running" -> if (progressPct in 1..99) {
+            HaosApp.str(R.string.wiz_st_running_pct, "Running %d%%", progressPct)
+        } else {
+            HaosApp.str(R.string.wiz_st_running, "Running")
+        }
+        else -> HaosApp.str(R.string.wiz_st_pending, "Waiting")
     }
 
     /** Computes overall 0..100 percentage across S1–S6 stages. */
@@ -83,7 +112,7 @@ object SetupWizardLogic {
             val pct = ((done * 100L) / total).coerceIn(0L, 100L)
             sb.append(String.format(Locale.US, "%.1f / %.1f MB (%d%%)", doneMb, totalMb, pct))
         } else {
-            sb.append(String.format(Locale.US, "已下载 %.1f MB", doneMb))
+            sb.append(HaosApp.str(R.string.wiz_dl_done_mb, "Downloaded %.1f MB", doneMb))
         }
         if (speedBytesPerSec > 0L) {
             if (speedBytesPerSec >= 1048576L) {

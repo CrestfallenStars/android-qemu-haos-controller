@@ -316,10 +316,24 @@ class TermuxNonRootTransport(private val appContext: Context) : CommandTransport
      */
     fun pingExternalApps(timeoutSec: Long = 12): RootShell.Result {
         if (!isTermuxInstalled()) {
-            return RootShell.Result(-1, "", "Termux 未安装（请从 F-Droid 或 GitHub Releases 安装）")
+            return RootShell.Result(
+                -1,
+                "",
+                HaosApp.str(
+                    R.string.tr_termux_missing,
+                    "Termux is not installed (install from F-Droid or GitHub Releases)"
+                )
+            )
         }
         if (!hasRunCommandPermission()) {
-            return RootShell.Result(-1, "", "未授予 com.termux.permission.RUN_COMMAND 权限")
+            return RootShell.Result(
+                -1,
+                "",
+                HaosApp.str(
+                    R.string.tr_runcmd_missing,
+                    "Missing com.termux.permission.RUN_COMMAND permission"
+                )
+            )
         }
         return runTermuxCommand(
             executablePath = "$TERMUX_USR_BIN/true",
@@ -365,10 +379,24 @@ class TermuxNonRootTransport(private val appContext: Context) : CommandTransport
         timeoutSec: Long = 15
     ): RootShell.Result {
         if (!isTermuxInstalled()) {
-            return RootShell.Result(-1, "", "Termux 未安装（请安装 F-Droid 或 GitHub 版 Termux）")
+            return RootShell.Result(
+                -1,
+                "",
+                HaosApp.str(
+                    R.string.tr_termux_missing,
+                    "Termux is not installed (install from F-Droid or GitHub Releases)"
+                )
+            )
         }
         if (!hasRunCommandPermission()) {
-            return RootShell.Result(-1, "", "未授予 com.termux.permission.RUN_COMMAND 权限")
+            return RootShell.Result(
+                -1,
+                "",
+                HaosApp.str(
+                    R.string.tr_runcmd_missing,
+                    "Missing com.termux.permission.RUN_COMMAND permission"
+                )
+            )
         }
 
         val (reqId, latch, box) = TermuxResultReceiver.register()
@@ -397,7 +425,15 @@ class TermuxNonRootTransport(private val appContext: Context) : CommandTransport
                 try {
                     appContext.startService(svcIntent)
                 } catch (e2: Exception) {
-                    return RootShell.Result(-1, "", "无法拉起 Termux RunCommandService: ${e2.message}")
+                    return RootShell.Result(
+                        -1,
+                        "",
+                        HaosApp.str(
+                            R.string.tr_runcmd_start_err,
+                            "Unable to start Termux RunCommandService: %1\$s",
+                            e2.message.orEmpty()
+                        )
+                    )
                 }
             }
 
@@ -405,17 +441,30 @@ class TermuxNonRootTransport(private val appContext: Context) : CommandTransport
                 return RootShell.Result(
                     -1,
                     "",
-                    "等待 Termux RUN_COMMAND 回调超时（${timeoutSec}s）；请确认已在 Termux 的 ~/.termux/termux.properties 启用 allow-external-apps = true 并重启 Termux"
+                    HaosApp.str(
+                        R.string.tr_runcmd_timeout,
+                        "Timed out waiting for Termux RUN_COMMAND callback (%1\$ds). Ensure allow-external-apps = true in ~/.termux/termux.properties and restart Termux.",
+                        timeoutSec
+                    )
                 )
             }
 
-            val res = box[0] ?: return RootShell.Result(-1, "", "Termux 返回空结果")
+            val res = box[0] ?: return RootShell.Result(
+                -1,
+                "",
+                HaosApp.str(R.string.tr_runcmd_empty, "Termux returned an empty result")
+            )
             // Termux Errno.ERRNO_SUCCESS is -1; 0 also means unset/ok; > 0 indicates a Termux error
             if (res.err > 0 || res.errmsg.isNotBlank()) {
                 return RootShell.Result(
                     -1,
                     res.stdout,
-                    "Termux 执行拒绝 (err=${res.err}): ${res.errmsg.ifBlank { res.stderr }}"
+                    HaosApp.str(
+                        R.string.tr_runcmd_denied,
+                        "Termux rejected execution (err=%1\$d): %2\$s",
+                        res.err,
+                        res.errmsg.ifBlank { res.stderr }
+                    )
                 )
             }
             return RootShell.Result(res.exitCode, res.stdout, res.stderr)
@@ -448,14 +497,21 @@ class TermuxNonRootTransport(private val appContext: Context) : CommandTransport
             val line = r.out.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("{") } ?: ""
             val obj = runCatching { JSONObject(line) }.getOrNull()
             if (obj == null || !obj.optBoolean("ok", false)) {
-                lastHandshakeError = "bridge 返回异常: ${r.text().take(300)}"
+                lastHandshakeError = HaosApp.str(
+                    R.string.tr_bridge_err,
+                    "Bridge returned an error: %1\$s",
+                    r.text().take(300)
+                )
                 Log.w(TAG, lastHandshakeError)
                 return false
             }
             val port = obj.optInt("port", DEFAULT_PORT)
             val tok = obj.optString("token", "")
             if (tok.isBlank()) {
-                lastHandshakeError = "bridge 未返回 token"
+                lastHandshakeError = HaosApp.str(
+                    R.string.tr_bridge_no_token,
+                    "Bridge did not return an auth token"
+                )
                 return false
             }
             bridgePort = port
@@ -487,7 +543,13 @@ class TermuxNonRootTransport(private val appContext: Context) : CommandTransport
 
     private fun postJson(path: String, payload: JSONObject, timeoutSec: Long): RootShell.Result {
         if (!ensureBridge(forceHandshake = false)) {
-            return RootShell.Result(-1, "", lastHandshakeError.ifBlank { "Termux 本地桥接服务未就绪" })
+            return RootShell.Result(
+                -1,
+                "",
+                lastHandshakeError.ifBlank {
+                    HaosApp.str(R.string.tr_bridge_not_ready, "Termux local bridge service is not ready")
+                }
+            )
         }
         val first = doPostJson(path, payload, timeoutSec)
         if (first.first == 401 || first.first == -2) {
@@ -538,7 +600,18 @@ class TermuxNonRootTransport(private val appContext: Context) : CommandTransport
                 conn.disconnect()
             }
         } catch (e: Exception) {
-            Pair(-2, RootShell.Result(-1, "", "bridge 连接失败: ${e.message}"))
+            Pair(
+                -2,
+                RootShell.Result(
+                    -1,
+                    "",
+                    HaosApp.str(
+                        R.string.tr_bridge_conn_err,
+                        "Bridge connection failed: %1\$s",
+                        e.message.orEmpty()
+                    )
+                )
+            )
         }
     }
 

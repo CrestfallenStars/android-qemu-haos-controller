@@ -132,44 +132,44 @@ class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
     }
 
     private fun loadConfig() {
-        showMsg("读取配置中…")
-        Actions.read("读取配置", { HaosCtl.configGet() }) { r ->
+        showMsg(getString(R.string.set_msg_loading_cfg))
+        Actions.read("read-config", { HaosCtl.configGet() }) { r ->
             if (!isAdded || view == null) return@read
             if (!r.ok) {
-                showMsg("读取配置失败 rc=${r.code}\n" + r.text())
+                showMsg(getString(R.string.set_msg_load_failed, r.code, r.text()))
                 return@read
             }
             val o = runCatching { JSONObject(r.out) }.getOrNull()
             if (o == null) {
-                showMsg("配置 JSON 解析失败")
+                showMsg(getString(R.string.set_msg_json_invalid))
                 return@read
             }
             cfg = o
             bindConfig(o)
-            showMsg("已从 app.config.json 重新载入配置；未保存的修改已丢弃。")
+            showMsg(getString(R.string.set_msg_reloaded))
         }
     }
 
     private fun refreshPortsSummary() {
-        Actions.read("读取端口摘要", { HaosCtl.configGet() }) { r ->
+        Actions.read("read-ports-summary", { HaosCtl.configGet() }) { r ->
             if (!isAdded || view == null || !r.ok) return@read
             runCatching { JSONObject(r.out) }.getOrNull()?.let { updatePortsSummary(it) }
         }
     }
 
     private fun bindConfig(o: JSONObject) {
-        bindRow(R.id.rowMem, R.id.tvMemValue, "内存（MB）", memChoices(),
+        bindRow(R.id.rowMem, R.id.tvMemValue, getString(R.string.set_lbl_mem), memChoices(),
             o.optInt("memory_mb", 2048).toString())
-        bindRow(R.id.rowSmp, R.id.tvSmpValue, "vCPU 数量（smp）", smpChoices(),
+        bindRow(R.id.rowSmp, R.id.tvSmpValue, getString(R.string.set_lbl_smp), smpChoices(),
             o.optInt("smp", 1).toString())
-        bindRow(R.id.rowCpu, R.id.tvCpuValue, "CPU 型号", cpuChoices(),
+        bindRow(R.id.rowCpu, R.id.tvCpuValue, getString(R.string.set_lbl_cpu), cpuChoices(),
             o.optString("cpu", "cortex-a76"))
-        bindRow(R.id.rowSwap, R.id.tvSwapValue, "Swap 大小（MB）", swapChoices(),
+        bindRow(R.id.rowSwap, R.id.tvSwapValue, getString(R.string.set_lbl_swap), swapChoices(),
             o.optInt("swap_mb", 2048).toString())
         applyCapabilities(caps ?: CapabilityStore.latest())
-        bindRow(R.id.rowIcount, R.id.tvIcountValue, "icount 时间基准", icountChoices(),
+        bindRow(R.id.rowIcount, R.id.tvIcountValue, getString(R.string.set_lbl_icount), icountChoices(),
             o.optString("icount", "shift=3"))
-        bindRow(R.id.rowAccel, R.id.tvAccelValue, "线程模型 / 加速", accelChoices(),
+        bindRow(R.id.rowAccel, R.id.tvAccelValue, getString(R.string.set_lbl_accel), accelChoices(),
             o.optString("accel", "tcg,thread=single,tb-size=512"))
 
         cbAutostart.isChecked = o.optBoolean("autostart", true)
@@ -186,7 +186,7 @@ class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
         for (i in 0 until arr.length()) {
             if (arr.optJSONObject(i)?.optBoolean("enabled", true) == true) enabled++
         }
-        tvPortsSummary.text = "共 ${arr.length()} 条规则，$enabled 条已启用"
+        tvPortsSummary.text = getString(R.string.set_ports_summary_fmt, arr.length(), enabled)
     }
 
     private fun applyCapabilities(cap: CapabilitySet?) {
@@ -198,7 +198,7 @@ class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
             rowSwap.isEnabled = false
             rowSwap.isClickable = false
             rowSwap.setOnClickListener(null)
-            tvSwapValue.text = "非 Root 已禁用"
+            tvSwapValue.text = getString(R.string.set_swap_nonroot_disabled)
             tvSwapValue.tag = "0"
         } else {
             rowSwap.alpha = 1f
@@ -206,7 +206,7 @@ class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
             rowSwap.isClickable = true
             cfg?.let {
                 bindRow(
-                    R.id.rowSwap, R.id.tvSwapValue, "Swap 大小（MB）", swapChoices(),
+                    R.id.rowSwap, R.id.tvSwapValue, getString(R.string.set_lbl_swap), swapChoices(),
                     it.optInt("swap_mb", 2048).toString()
                 )
             }
@@ -216,28 +216,24 @@ class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
     private fun confirmResetDefaults() {
         val swapSupported = caps?.swap ?: true
         val defaultSwap = if (swapSupported) "2048" else "0"
-        val swapDesc = if (swapSupported) "swap 2048 MB" else "swap 0 MB（非 Root）"
+        val swapDesc = getString(if (swapSupported) R.string.set_reset_swap_root else R.string.set_reset_swap_nonroot)
         alertDialogBuilder()
-            .setTitle("恢复默认运行参数")
-            .setMessage(
-                "将恢复为推荐参数：\n" +
-                    "内存 2048 MB、vCPU 1、cortex-a76、icount shift=3、单线程、$swapDesc。\n\n" +
-                    "端口、启动开关不变；点击保存后写入。"
-            )
-            .setNegativeButton("取消", null)
-            .setPositiveButton("恢复") { _, _ ->
-                bindRow(R.id.rowMem, R.id.tvMemValue, "内存（MB）", memChoices(), "2048")
-                bindRow(R.id.rowSmp, R.id.tvSmpValue, "vCPU 数量（smp）", smpChoices(), "1")
-                bindRow(R.id.rowCpu, R.id.tvCpuValue, "CPU 型号", cpuChoices(), "cortex-a76")
+            .setTitle(R.string.set_reset_defaults_title)
+            .setMessage(getString(R.string.set_reset_defaults_msg, swapDesc))
+            .setNegativeButton(R.string.common_cancel, null)
+            .setPositiveButton(R.string.common_restore) { _, _ ->
+                bindRow(R.id.rowMem, R.id.tvMemValue, getString(R.string.set_lbl_mem), memChoices(), "2048")
+                bindRow(R.id.rowSmp, R.id.tvSmpValue, getString(R.string.set_lbl_smp), smpChoices(), "1")
+                bindRow(R.id.rowCpu, R.id.tvCpuValue, getString(R.string.set_lbl_cpu), cpuChoices(), "cortex-a76")
                 if (swapSupported) {
-                    bindRow(R.id.rowSwap, R.id.tvSwapValue, "Swap 大小（MB）", swapChoices(), defaultSwap)
+                    bindRow(R.id.rowSwap, R.id.tvSwapValue, getString(R.string.set_lbl_swap), swapChoices(), defaultSwap)
                 } else {
                     applyCapabilities(caps)
                 }
-                bindRow(R.id.rowIcount, R.id.tvIcountValue, "icount 时间基准", icountChoices(), "shift=3")
-                bindRow(R.id.rowAccel, R.id.tvAccelValue, "线程模型 / 加速", accelChoices(),
+                bindRow(R.id.rowIcount, R.id.tvIcountValue, getString(R.string.set_lbl_icount), icountChoices(), "shift=3")
+                bindRow(R.id.rowAccel, R.id.tvAccelValue, getString(R.string.set_lbl_accel), accelChoices(),
                     "tcg,thread=single,tb-size=512")
-                showMsg("已填入推荐参数，请点击保存生效。")
+                showMsg(getString(R.string.set_msg_defaults_filled))
             }
             .show()
     }
@@ -245,7 +241,7 @@ class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
     /** Returns an independent copy of the config JSON so background threads never race UI state. */
     private fun buildConfigCopy(): JSONObject? {
         val base = cfg ?: run {
-            showMsg("请先成功加载配置")
+            showMsg(getString(R.string.set_msg_load_first))
             return null
         }
         return try {
@@ -262,7 +258,7 @@ class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
             copy.put("reset_a_try_on_start", cbResetTry.isChecked)
             copy
         } catch (e: Exception) {
-            showMsg("输入有误：${e.message}")
+            showMsg(getString(R.string.set_msg_invalid_input, e.message.orEmpty()))
             null
         }
     }
@@ -274,15 +270,15 @@ class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
             return
         }
         alertDialogBuilder()
-            .setTitle("保存并重启 HAOS")
-            .setMessage("将停止当前 QEMU 并按最新配置重新启动，HA 约 10–20 分钟恢复。确定继续？")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存并重启") { _, _ -> doSave(copy, true) }
+            .setTitle(R.string.set_confirm_restart_title)
+            .setMessage(R.string.set_confirm_restart_msg)
+            .setNegativeButton(R.string.common_cancel, null)
+            .setPositiveButton(R.string.set_confirm_restart_btn) { _, _ -> doSave(copy, true) }
             .show()
     }
 
     private fun doSave(copy: JSONObject, restart: Boolean) {
-        val label = if (restart) "保存并重启 HAOS" else "保存配置"
+        val label = getString(if (restart) R.string.set_action_save_restart else R.string.set_action_save)
         val appCtx = requireContext().applicationContext
         val started = Actions.run(label, {
             // Preserve latest ports edited on PortsActivity
@@ -304,36 +300,34 @@ class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
             if (r.ok) {
                 cfg = copy
                 showMsg(
-                    if (restart) {
-                        "已保存并按新配置重建 QEMU；HA 约 10–20 分钟恢复。"
-                    } else {
-                        "已保存到 app.config.json；keep_awake 已即时同步，QEMU 参数需重启后生效。"
-                    }
+                    getString(
+                        if (restart) R.string.set_msg_saved_restart else R.string.set_msg_saved_only
+                    )
                 )
             } else {
-                showMsg("$label 失败 rc=${r.code}\n" + r.text())
+                showMsg(getString(R.string.dash_action_failed, label, r.code, r.text()))
             }
             StatusStore.refresh()
         }
         if (!started) {
-            showMsg("有操作正在执行，请稍候")
+            showMsg(getString(R.string.common_busy_wait))
             return
         }
-        showMsg("$label 执行中…")
+        showMsg(getString(R.string.dash_action_running, label))
     }
 
     private fun memChoices() = numbers(listOf(1024, 1536, 1792, 2048, 2560, 3072))
     private fun smpChoices() = numbers(listOf(1, 2, 3, 4))
     private fun cpuChoices() = listOf("cortex-a76", "cortex-a72", "cortex-a53").map { Choice(it, it) }
     private fun icountChoices() = listOf(
-        Choice("关闭", ""),
+        Choice(getString(R.string.common_off), ""),
         Choice("shift=2", "shift=2"),
-        Choice("shift=3（推荐）", "shift=3"),
+        Choice(getString(R.string.set_choice_icount_rec), "shift=3"),
         Choice("shift=4", "shift=4")
     )
     private fun accelChoices() = listOf(
-        Choice("单线程（推荐）", "tcg,thread=single,tb-size=512"),
-        Choice("多线程", "tcg,thread=multi,tb-size=512")
+        Choice(getString(R.string.set_choice_accel_single), "tcg,thread=single,tb-size=512"),
+        Choice(getString(R.string.set_choice_accel_multi), "tcg,thread=multi,tb-size=512")
     )
     private fun swapChoices() = numbers(listOf(0, 1024, 2048, 3072))
     private fun numbers(values: List<Int>): List<Choice> = values.map { Choice(it.toString(), it.toString()) }
@@ -363,7 +357,7 @@ class SettingsFragment : Fragment(), SetupStateStore.Listener, ThemeAware {
                 value.tag = choice.value
                 dialog.dismiss()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(R.string.common_cancel, null)
             .show()
     }
 

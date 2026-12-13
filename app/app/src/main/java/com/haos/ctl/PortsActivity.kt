@@ -58,16 +58,16 @@ class PortsActivity : BaseActivity() {
     }
 
     private fun loadConfig() {
-        tvMsg.text = "读取配置…"
-        Actions.read("读取端口配置", { HaosCtl.configGet() }) { r ->
+        tvMsg.text = getString(R.string.set_msg_loading_cfg)
+        Actions.read("ports-get", { HaosCtl.configGet() }) { r ->
             if (isFinishing || isDestroyed) return@read
             if (!r.ok) {
-                tvMsg.text = "读取配置失败 rc=${r.code}\n" + r.text()
+                tvMsg.text = getString(R.string.set_msg_load_failed, r.code, r.text())
                 return@read
             }
             val o = runCatching { JSONObject(r.out) }.getOrNull()
             if (o == null) {
-                tvMsg.text = "配置 JSON 解析失败"
+                tvMsg.text = getString(R.string.set_msg_json_invalid)
                 return@read
             }
             cfg = o
@@ -87,7 +87,7 @@ class PortsActivity : BaseActivity() {
             editing = false
             dirty = false
             render()
-            tvMsg.text = "点击右上角「编辑」可添加、启停或删除端口。修改后点「保存到配置」才写入。"
+            tvMsg.text = getString(R.string.ports_msg_readonly)
         }
     }
 
@@ -95,16 +95,16 @@ class PortsActivity : BaseActivity() {
         editing = true
         dirty = false
         render()
-        tvMsg.text = "编辑模式：修改端口后点「保存到配置」生效；点「取消」放弃修改。"
+        tvMsg.text = getString(R.string.ports_msg_editing)
     }
 
     private fun cancelEdit() {
         if (dirty) {
             alertDialogBuilder()
-                .setTitle("放弃修改")
-                .setMessage("确定放弃当前未保存的端口修改？")
-                .setNegativeButton("继续编辑", null)
-                .setPositiveButton("放弃") { _, _ -> loadConfig() }
+                .setTitle(getString(R.string.ports_discard_title))
+                .setMessage(getString(R.string.ports_discard_msg))
+                .setNegativeButton(getString(R.string.ports_discard_keep), null)
+                .setPositiveButton(getString(R.string.ports_discard_btn)) { _, _ -> loadConfig() }
                 .show()
         } else {
             loadConfig()
@@ -113,11 +113,11 @@ class PortsActivity : BaseActivity() {
 
     private fun save() {
         val base = cfg ?: run {
-            tvMsg.text = "配置尚未加载，无法保存"
+            tvMsg.text = getString(R.string.ports_msg_not_loaded)
             return
         }
         if (!dirty) {
-            tvMsg.text = "没有修改需要保存"
+            tvMsg.text = getString(R.string.ports_msg_no_changes)
             return
         }
         val arr = JSONArray()
@@ -131,7 +131,7 @@ class PortsActivity : BaseActivity() {
             )
         }
         val fallbackJson = base.toString()
-        val started = Actions.run("保存端口转发", {
+        val started = Actions.run("ports-save", {
             // Re-read latest config from disk so other settings changed concurrently are preserved
             val latest = HaosCtl.configGet()
             val target = if (latest.ok) {
@@ -147,24 +147,24 @@ class PortsActivity : BaseActivity() {
                 dirty = false
                 editing = false
                 loadConfig()
-                tvMsg.text = "已保存到 app.config.json；重启 HAOS 后生效。"
+                tvMsg.text = getString(R.string.ports_msg_saved)
             } else {
-                tvMsg.text = "保存失败 rc=${r.code}\n" + r.text()
+                tvMsg.text = getString(R.string.ports_msg_save_failed, r.code, r.text())
             }
         }
         if (!started) {
-            tvMsg.text = "有其他操作正在执行，请稍候重试"
+            tvMsg.text = getString(R.string.common_busy_retry)
         } else {
-            tvMsg.text = "保存中…"
+            tvMsg.text = getString(R.string.ports_msg_saving)
         }
     }
 
     private fun render() {
         llPorts.removeAllViews()
-        tvPortsSummary.text = "共 ${ports.size} 条，${ports.count { it.enabled }} 条已启用"
+        tvPortsSummary.text = getString(R.string.ports_summary_fmt, ports.size, ports.count { it.enabled })
         if (ports.isEmpty()) {
             llPorts.addView(TextView(this).apply {
-                text = "（无端口转发规则）"
+                text = getString(R.string.ports_empty)
                 setTextColor(color(R.color.text_secondary))
                 setPadding(0, dp(6), 0, dp(6))
                 TypographyApplier.styleText(this, weight = 400, baseSp = 13f)
@@ -220,7 +220,7 @@ class PortsActivity : BaseActivity() {
 
             if (!editing) {
                 top.addView(TextView(this).apply {
-                    text = if (p.enabled) "启用" else "停用"
+                    text = getString(if (p.enabled) R.string.common_enabled else R.string.common_disabled)
                     setTextColor(color(if (p.enabled) R.color.ok else R.color.text_secondary))
                     setPadding(dp(10), dp(4), dp(10), dp(4))
                     background = themeDrawable(if (p.enabled) R.drawable.bg_pill_ok else R.drawable.bg_pill_idle)
@@ -228,7 +228,7 @@ class PortsActivity : BaseActivity() {
                 })
             } else {
                 top.addView(TextView(this).apply {
-                    text = "启用"
+                    text = getString(R.string.common_enable)
                     setTextColor(color(R.color.text_secondary))
                     setPadding(0, 0, dp(6), 0)
                     TypographyApplier.styleText(this, weight = 400, baseSp = 12f)
@@ -250,7 +250,7 @@ class PortsActivity : BaseActivity() {
                     setPadding(0, dp(6), 0, 0)
                 }
                 bottom.addView(TextView(this).apply {
-                    text = "删除"
+                    text = getString(R.string.common_delete)
                     setTextColor(color(R.color.warn))
                     setPadding(dp(12), dp(4), dp(12), dp(4))
                     background = themeDrawable(R.drawable.bg_pill_bad)
@@ -269,10 +269,10 @@ class PortsActivity : BaseActivity() {
 
     private fun confirmDelete(index: Int, p: PortRow) {
         alertDialogBuilder()
-            .setTitle("删除端口转发")
-            .setMessage("${p.proto.uppercase()} ${p.host} → ${p.guest}\n\n仅从编辑列表移除，点「保存到配置」后生效。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("删除") { _, _ ->
+            .setTitle(getString(R.string.ports_del_title))
+            .setMessage(getString(R.string.ports_del_msg, p.proto.uppercase(), p.host, p.guest))
+            .setNegativeButton(getString(R.string.common_cancel), null)
+            .setPositiveButton(getString(R.string.common_delete)) { _, _ ->
                 if (index in ports.indices) {
                     ports.removeAt(index)
                     dirty = true
@@ -295,23 +295,23 @@ class PortsActivity : BaseActivity() {
         val etGuest = v.findViewById<EditText>(R.id.etGuest)
 
         val dlg = alertDialogBuilder()
-            .setTitle("添加端口转发")
-            .setMessage("宿主端口为手机侧监听端口；guest 端口为 HAOS 内部端口。")
+            .setTitle(getString(R.string.ports_add_title))
+            .setMessage(getString(R.string.ports_add_msg))
             .setView(v)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("添加", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
+            .setPositiveButton(getString(R.string.common_add), null)
             .create()
         dlg.setOnShowListener {
             dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val h = etHost.text.toString().trim().toIntOrNull()
                 val g = etGuest.text.toString().trim().toIntOrNull()
                 if (h == null || h !in 1..65535 || g == null || g !in 1..65535) {
-                    Toast.makeText(this, "端口必须是 1–65535", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.ports_err_range), Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 val proto = if (spProto.selectedItemPosition == 1) "udp" else "tcp"
                 if (ports.any { it.proto == proto && it.host == h }) {
-                    Toast.makeText(this, "宿主端口 $proto:$h 已存在", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.ports_err_dup, proto, h), Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 ports.add(PortRow(proto, h, g, true))

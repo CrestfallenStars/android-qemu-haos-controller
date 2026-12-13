@@ -22,6 +22,11 @@ object UiPrefs {
     private const val KEY_CARD_VIS_PREFIX = "dashboard_card_vis_"
     private const val KEY_CHART_VIS_PREFIX = "perf_chart_vis_"
     private const val KEY_CHART_X_STEP_SEC = "perf_chart_x_step_sec"
+    private const val KEY_LANGUAGE = "app_language"
+
+    const val LANG_SYSTEM = "system"
+    const val LANG_EN = "en"
+    const val LANG_ZH = "zh"
 
     const val LAUNCH_MODE_UNSET = ""
     const val LAUNCH_MODE_ROOT = "root"
@@ -44,13 +49,23 @@ object UiPrefs {
     const val CHART_STORAGE = "storage"
 
     /** Supported X-axis grid unit spacings (in seconds) and their matching visible time windows. */
-    data class XAxisScale(val stepSec: Int, val windowSec: Int, val label: String, val shortLabel: String)
+    data class XAxisScale(
+        val stepSec: Int,
+        val windowSec: Int,
+        private val labelRes: Int,
+        private val labelFallback: String,
+        private val shortLabelRes: Int,
+        private val shortLabelFallback: String
+    ) {
+        val label: String get() = HaosApp.str(labelRes, labelFallback)
+        val shortLabel: String get() = HaosApp.str(shortLabelRes, shortLabelFallback)
+    }
 
     val CHART_X_SCALES = listOf(
-        XAxisScale(10, 60, "每格 10 秒（显示最近 1 分钟）", "每格 10 秒 · 1 分钟"),
-        XAxisScale(30, 120, "每格 30 秒（显示最近 2 分钟）", "每格 30 秒 · 2 分钟"),
-        XAxisScale(60, 300, "每格 1 分钟（显示最近 5 分钟）", "每格 1 分钟 · 5 分钟"),
-        XAxisScale(120, 600, "每格 2 分钟（显示最近 10 分钟）", "每格 2 分钟 · 10 分钟")
+        XAxisScale(10, 60, R.string.app_x_step_10, "10s per grid (last 1 min)", R.string.app_x_step_10_short, "10s/grid · 1m"),
+        XAxisScale(30, 120, R.string.app_x_step_30, "30s per grid (last 2 min)", R.string.app_x_step_30_short, "30s/grid · 2m"),
+        XAxisScale(60, 300, R.string.app_x_step_60, "1m per grid (last 5 min)", R.string.app_x_step_60_short, "1m/grid · 5m"),
+        XAxisScale(120, 600, R.string.app_x_step_120, "2m per grid (last 10 min)", R.string.app_x_step_120_short, "2m/grid · 10m")
     )
 
     const val MIN_FONT_SCALE = 0.8f
@@ -233,5 +248,16 @@ object UiPrefs {
 
     fun setLaunchMode(c: Context, mode: String) {
         prefs(c).edit().putString(KEY_LAUNCH_MODE, mode).apply()
+    }
+
+    fun language(c: Context): String =
+        prefs(c).getString(KEY_LANGUAGE, LANG_SYSTEM) ?: LANG_SYSTEM
+
+    fun setLanguage(c: Context, lang: String) {
+        val clean = when (lang) {
+            LANG_EN, LANG_ZH -> lang
+            else -> LANG_SYSTEM
+        }
+        prefs(c).edit().putString(KEY_LANGUAGE, clean).apply()
     }
 }

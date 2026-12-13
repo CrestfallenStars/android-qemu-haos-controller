@@ -78,7 +78,10 @@ class HaosService : Service(), StatusStore.Listener {
         super.onCreate()
         createChannel()
         acquireWifiAndMulticastLocks()
-        startForeground(NOTIF_ID, buildNotification("正在读取状态…"))
+        startForeground(
+            NOTIF_ID,
+            buildNotification(HaosApp.str(R.string.main_reading_status, "Reading status…"))
+        )
         StatusStore.addListener(this)
         StatusStore.start()
         syncKeepAwakeFromConfig()
@@ -110,10 +113,15 @@ class HaosService : Service(), StatusStore.Listener {
         }
         val text = when {
             s.error != null && s.status == null -> s.error
-            s.error != null -> "${s.error}（缓存）"
-            s.status == null -> "正在读取状态…"
-            s.status.qemuRunning -> "运行中 · HTTP ${s.status.uiHttp} · PID ${s.status.qemuPid}"
-            else -> "已停止"
+            s.error != null -> HaosApp.str(R.string.service_notif_cached, "%1\$s (cached)", s.error)
+            s.status == null -> HaosApp.str(R.string.main_reading_status, "Reading status…")
+            s.status.qemuRunning -> HaosApp.str(
+                R.string.service_notif_running,
+                "Running · HTTP %1\$d · PID %2\$d",
+                s.status.uiHttp,
+                s.status.qemuPid
+            )
+            else -> HaosApp.str(R.string.common_stopped, "Stopped")
         }
         updateNotification(text, openWizard = false)
     }
@@ -123,7 +131,7 @@ class HaosService : Service(), StatusStore.Listener {
             applyWakeLock(true)
             return
         }
-        Actions.read("读取保活配置", { HaosCtl.configGet() }) { r ->
+        Actions.read("read-keep-awake", { HaosCtl.configGet() }) { r ->
             val keepAwake = if (r.ok) {
                 runCatching { JSONObject(r.out).optBoolean("keep_awake", true) }.getOrDefault(true)
             } else {
@@ -159,7 +167,11 @@ class HaosService : Service(), StatusStore.Listener {
 
     private fun createChannel() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val ch = NotificationChannel(CHANNEL_ID, "HAOS 状态", NotificationManager.IMPORTANCE_LOW)
+        val ch = NotificationChannel(
+            CHANNEL_ID,
+            HaosApp.str(R.string.service_channel_name, "HAOS Status"),
+            NotificationManager.IMPORTANCE_LOW
+        )
         ch.setShowBadge(false)
         nm.createNotificationChannel(ch)
     }
@@ -176,7 +188,7 @@ class HaosService : Service(), StatusStore.Listener {
         val pi = PendingIntent.getActivity(this, if (openWizard) 1 else 0, targetIntent, piFlags)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle(getString(R.string.app_name))
+            .setContentTitle(HaosApp.str(R.string.app_name, "HAOS Controller"))
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

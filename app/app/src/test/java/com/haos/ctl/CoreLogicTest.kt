@@ -52,7 +52,7 @@ class CoreLogicTest {
 
         // When guestUptimeSec is unknown (-1) and elapsedSec >= 30min, 3 consecutive uiHttp==0 MUST report UI 无响应
         val phase = StatusPhase.of(st, error = null, uiFailStreak = 3)
-        assertEquals("UI 无响应", phase.label)
+        assertEquals("UI unresponsive", phase.label)
         assertEquals(StatusPhase.Tone.WARN, phase.tone)
     }
 
@@ -364,7 +364,7 @@ class CoreLogicTest {
         assertEquals(true, ShizukuHelper.isSdkSupported(34))
 
         // Chart X-axis formatting & auto-zoomed Y-axis math
-        assertEquals("现在", PerfChartView.formatTimeOffset(0))
+        assertEquals("Now", PerfChartView.formatTimeOffset(0))
         assertEquals("-30s", PerfChartView.formatTimeOffset(30))
         assertEquals("-2m", PerfChartView.formatTimeOffset(120))
         assertEquals(10, UiPrefs.chartXScaleForStep(10).stepSec)
@@ -390,6 +390,6 @@ class CoreLogicTest {
         val sReady = SetupStateStore.resolve(true, TransportMode.ROOT, null, pfReady, null)
         assertEquals(SetupStateStore.Health.READY, sReady.health)
         assertEquals(false, sReady.needsSetupBanner)
-        assertEquals("已就绪", sReady.pillLabel)
+        assertEquals("Ready", sReady.pillLabel)
     }
 }

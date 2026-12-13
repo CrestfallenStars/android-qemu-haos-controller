@@ -95,12 +95,24 @@ object StatusStore {
         } else {
             // Preserve prev.at so UI accurately shows when data was last fresh
             val errMsg = when (RootShell.activeMode()) {
-                TransportMode.ROOT -> "无法读取状态（检查 Root / Termux）"
-                TransportMode.TERMUX_NON_ROOT -> "无法连接 Termux 桥接（请确认已启用 allow-external-apps）"
+                TransportMode.ROOT -> HaosApp.str(
+                    R.string.store_err_root,
+                    "Unable to read status (check Root / Termux)"
+                )
+                TransportMode.TERMUX_NON_ROOT -> HaosApp.str(
+                    R.string.store_err_nonroot,
+                    "Unable to reach Termux bridge (verify allow-external-apps is enabled)"
+                )
                 TransportMode.UNAVAILABLE -> if (RootShell.preferredMode() == null) {
-                    "请先在「环境安装与修复」中选择启动模式并完成授权"
+                    HaosApp.str(
+                        R.string.store_err_unset,
+                        "Choose a launch mode and authorize in Setup & Repair first"
+                    )
                 } else {
-                    "当前运行模式权限已失效，请前往「环境安装与修复」重新授权或切换模式"
+                    HaosApp.str(
+                        R.string.store_err_broken,
+                        "Current launch mode permissions failed. Re-authorize or switch modes in Setup & Repair."
+                    )
                 }
             }
             Snapshot(

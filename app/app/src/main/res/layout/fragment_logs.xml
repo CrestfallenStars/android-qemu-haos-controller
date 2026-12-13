@@ -26,7 +26,7 @@
 
             <TextView
                 style="@style/SettingRowLabel"
-                android:text="日志设置" />
+                android:text="@string/logs_title_settings" />
 
             <TextView
                 android:id="@+id/tvConfigSummary"
@@ -72,7 +72,7 @@
                     <TextView
                         style="@style/SettingRowLabel"
                         android:textSize="13.5sp"
-                        android:text="日志类型" />
+                        android:text="@string/logs_lbl_source" />
 
                     <TextView
                         android:id="@+id/tvSourceValue"
@@ -90,7 +90,7 @@
                     <TextView
                         style="@style/SettingRowLabel"
                         android:textSize="13.5sp"
-                        android:text="初始行数" />
+                        android:text="@string/logs_lbl_lines" />
 
                     <TextView
                         android:id="@+id/tvLinesValue"
@@ -108,13 +108,13 @@
                     <TextView
                         style="@style/SettingRowLabel"
                         android:textSize="13.5sp"
-                        android:text="自动刷新" />
+                        android:text="@string/logs_lbl_auto" />
 
                     <TextView
                         android:id="@+id/tvAutoValue"
                         style="@style/SettingRowValue"
                         android:textSize="13.5sp"
-                        android:text="关闭" />
+                        android:text="@string/common_off" />
 
                     <ImageView style="@style/SettingRowChevron" />
                 </LinearLayout>
@@ -143,7 +143,7 @@
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:textSize="12sp"
-                android:text="刷新" />
+                android:text="@string/logs_btn_refresh" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnReload"
@@ -161,7 +161,7 @@
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:textSize="12sp"
-                android:text="重载" />
+                android:text="@string/logs_btn_reload" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnClear"
@@ -179,7 +179,7 @@
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:textSize="12sp"
-                android:text="清屏" />
+                android:text="@string/logs_btn_clear" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnShare"
@@ -197,7 +197,7 @@
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:textSize="12sp"
-                android:text="分享" />
+                android:text="@string/logs_btn_share" />
         </LinearLayout>
 
         <LinearLayout
@@ -224,7 +224,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textSize="11.5sp"
-                android:text="说明" />
+                android:text="@string/logs_btn_help" />
         </LinearLayout>
     </LinearLayout>
 
@@ -255,7 +255,7 @@
                 android:textColor="@color/log_text"
                 android:lineSpacingExtra="2dp"
                 android:textIsSelectable="true"
-                android:text="读取中…" />
+                android:text="@string/common_reading" />
         </ScrollView>
 
         <!-- Compact 40dp-touch-target minimalist corner-bracket fullscreen icon button -->
@@ -269,7 +269,7 @@
             android:background="@drawable/bg_fullscreen_btn"
             android:scaleType="centerInside"
             android:src="@drawable/ic_fullscreen_enter"
-            android:contentDescription="全屏"
+            android:contentDescription="@string/logs_cd_fullscreen"
             android:elevation="4dp" />
 
         <!-- Matching 40dp circular scroll-to-latest icon button centered at bottom -->
@@ -283,7 +283,7 @@
             android:background="@drawable/bg_jump_circle"
             android:scaleType="centerInside"
             android:src="@drawable/ic_scroll_bottom"
-            android:contentDescription="回到最新"
+            android:contentDescription="@string/logs_cd_jump_bottom"
             android:elevation="4dp"
             android:visibility="gone" />
     </FrameLayout>

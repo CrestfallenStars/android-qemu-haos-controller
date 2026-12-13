@@ -50,7 +50,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:layout_marginStart="16dp"
-                android:text="正在读取状态…"
+                android:text="@string/main_reading_status"
                 android:textSize="11.5sp"
                 android:textColor="@color/text_secondary"
                 android:maxLines="1"
@@ -69,7 +69,7 @@
             android:paddingBottom="5dp"
             android:gravity="center"
             android:background="@drawable/bg_pill_idle"
-            android:text="同步中"
+            android:text="@string/phase_syncing"
             android:textColor="@color/text_secondary" />
     </LinearLayout>
 

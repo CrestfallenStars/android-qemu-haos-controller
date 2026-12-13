@@ -50,8 +50,8 @@ android {
         applicationId = "com.haos.ctl"
         minSdk = 28
         targetSdk = 34
-        versionCode = 16
-        versionName = "1.0.0"
+        versionCode = 17
+        versionName = "1.0.0-beta"
     }
 
     val keystorePath = System.getenv("RELEASE_KEYSTORE_PATH")

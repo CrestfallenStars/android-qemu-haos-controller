@@ -38,7 +38,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="尚未完成 HAOS 初始化配置"
+                    android:text="@string/setup_banner_pending_title"
                     android:textColor="@color/warn" />
 
                 <ImageButton
@@ -50,7 +50,7 @@
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_close"
                     android:tint="@color/warn"
-                    android:contentDescription="忽略关闭提示" />
+                    android:contentDescription="@string/dash_banner_cd_dismiss" />
             </LinearLayout>
 
             <TextView
@@ -59,7 +59,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:paddingEnd="4dp"
-                android:text="尚未检测到已就绪的 HAOS 环境，请前往「环境安装与修复」完成授权与一键部署。"
+                android:text="@string/dash_banner_default_detail"
                 android:textSize="12sp"
                 android:lineSpacingExtra="2dp"
                 android:textColor="@color/warn" />
@@ -74,7 +74,7 @@
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp"
                 android:textSize="12.5sp"
-                android:text="前往配置向导" />
+                android:text="@string/dash_banner_cta" />
         </LinearLayout>
 
         <LinearLayout
@@ -104,7 +104,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="同步中"
+                    android:text="@string/phase_syncing"
                     android:textColor="@color/text_secondary" />
 
                 <TextView
@@ -117,7 +117,7 @@
                     android:paddingTop="5dp"
                     android:paddingBottom="5dp"
                     android:background="@drawable/bg_pill_idle"
-                    android:text="HA 网页 —"
+                    android:text="@string/dash_ha_web_dash"
                     android:textColor="@color/text_secondary" />
             </LinearLayout>
 
@@ -151,7 +151,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="启动" />
+                    android:text="@string/dash_btn_start" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnOpenUi"
@@ -160,7 +160,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginStart="10dp"
-                    android:text="打开 HA 网页" />
+                    android:text="@string/dash_btn_open_ha" />
             </LinearLayout>
 
             <LinearLayout
@@ -175,7 +175,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="重启 HAOS" />
+                    android:text="@string/dash_btn_restart" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnReset"
@@ -184,14 +184,14 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginStart="10dp"
-                    android:text="强制复位" />
+                    android:text="@string/dash_btn_reset" />
             </LinearLayout>
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="「打开 HA 网页」会在系统浏览器中打开；重启/复位会中断 HA，约 10–20 分钟恢复。"
+                android:text="@string/dash_control_hint"
                 android:textSize="11.5sp"
                 android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
@@ -230,7 +230,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="运行状态" />
+                    android:text="@string/dash_section_status" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnStatusRefresh"
@@ -238,7 +238,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:textSize="12.5sp"
-                    android:text="立即刷新" />
+                    android:text="@string/dash_btn_refresh_now" />
             </LinearLayout>
 
             <TextView
@@ -261,7 +261,7 @@
                     android:layout_weight="1"
                     android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="运行时长" />
+                        android:layout_height="wrap_content" android:text="@string/dash_lbl_uptime" />
                     <TextView android:id="@+id/tvInfoGuestUp" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_marginTop="4dp" android:text="—" />
@@ -274,7 +274,7 @@
                     android:layout_marginStart="8dp"
                     android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="网页状态" />
+                        android:layout_height="wrap_content" android:text="@string/dash_lbl_web_status" />
                     <TextView android:id="@+id/tvInfoHa" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_marginTop="4dp" android:text="—" />
@@ -287,7 +287,7 @@
                     android:layout_marginStart="8dp"
                     android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="端口转发" />
+                        android:layout_height="wrap_content" android:text="@string/dash_lbl_ports" />
                     <TextView android:id="@+id/tvInfoPorts" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_marginTop="4dp" android:text="—" />
@@ -305,7 +305,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="QEMU 进程" />
+                android:text="@string/dash_group_qemu" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -354,7 +354,7 @@
                     android:layout_weight="1"
                     android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="常驻内存（已用 / 上限）" />
+                        android:layout_height="wrap_content" android:text="@string/dash_lbl_rss" />
                     <TextView android:id="@+id/tvInfoRss" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_marginTop="4dp" android:text="—" />
@@ -367,7 +367,7 @@
                     android:layout_marginStart="12dp"
                     android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="换出内存（已换出 / 上限）" />
+                        android:layout_height="wrap_content" android:text="@string/dash_lbl_swap" />
                     <TextView android:id="@+id/tvInfoSwap" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_marginTop="4dp" android:text="—" />
@@ -385,7 +385,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="宿主服务" />
+                android:text="@string/dash_group_host_services" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -413,7 +413,7 @@
                     android:layout_marginStart="12dp"
                     android:orientation="vertical">
                     <TextView style="@style/CardLabel" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:text="mDNS 广播" />
+                        android:layout_height="wrap_content" android:text="@string/dash_lbl_mdns" />
                     <TextView android:id="@+id/tvInfoMdns" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:layout_marginTop="4dp" android:text="—" />
@@ -424,7 +424,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="状态每 10 秒自动更新；点右上角「立即刷新」可立即更新。\n常驻内存是 QEMU 进程实际占用的内存（RSS），换出内存是被换到手机 swap 的部分；两者都以 guest 配置内存为上限。手机自身的内存与 swap 见下方「手机资源」。"
+                android:text="@string/dash_status_footnote"
                 android:textSize="11.5sp"
                 android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
@@ -477,7 +477,7 @@
                 style="@style/CardTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="手机资源" />
+                android:text="@string/dash_section_phone" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -485,7 +485,7 @@
                 android:layout_marginTop="12dp"
                 android:orientation="horizontal">
                 <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="手机内存" />
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_lbl_phone_ram" />
                 <TextView android:id="@+id/tvMem" style="@style/CardValue"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
             </LinearLayout>
@@ -496,7 +496,7 @@
                 android:layout_marginTop="10dp"
                 android:orientation="horizontal">
                 <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="手机 swap" />
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_lbl_phone_swap" />
                 <TextView android:id="@+id/tvPhoneSwap" style="@style/CardValue"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
             </LinearLayout>
@@ -507,7 +507,7 @@
                 android:layout_marginTop="10dp"
                 android:orientation="horizontal">
                 <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="手机磁盘剩余" />
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_lbl_phone_disk" />
                 <TextView android:id="@+id/tvDisk" style="@style/CardValue"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
             </LinearLayout>
@@ -518,7 +518,7 @@
                 android:layout_marginTop="10dp"
                 android:orientation="horizontal">
                 <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="HAOS 镜像占用" />
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_lbl_image_size" />
                 <TextView android:id="@+id/tvImage" style="@style/CardValue"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
             </LinearLayout>
@@ -529,7 +529,7 @@
                 android:layout_marginTop="10dp"
                 android:orientation="horizontal">
                 <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="启动轮数 / A_TRY" />
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_lbl_boot_rounds" />
                 <TextView android:id="@+id/tvBoot" style="@style/CardValue"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
             </LinearLayout>
@@ -540,7 +540,7 @@
                 android:layout_marginTop="10dp"
                 android:orientation="horizontal">
                 <TextView style="@style/CardLabel" android:layout_width="0dp"
-                    android:layout_height="wrap_content" android:layout_weight="1" android:text="手机局域网 IP" />
+                    android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_lbl_lan_ip" />
                 <TextView android:id="@+id/tvNet" style="@style/CardValue"
                     android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
             </LinearLayout>
@@ -549,7 +549,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="A_TRY 是启动尝试计数，达到 3 会进入救援模式；启动脚本会自动重置。"
+                android:text="@string/dash_atry_footnote"
                 android:textSize="11.5sp"
                 android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
@@ -569,14 +569,14 @@
                 style="@style/CardTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="性能监控面板" />
+                android:text="@string/dash_section_perf" />
 
             <TextView
                 android:id="@+id/tvPerfPanelSub"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="每 10 秒采样 · X 轴每格 30 秒 · 可在「设置 → 外观」排序或调整刻度。"
+                android:text="@string/dash_perf_sub_default"
                 android:textSize="11.5sp"
                 android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
@@ -594,7 +594,7 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal">
                     <TextView style="@style/CardLabel" android:layout_width="0dp"
-                        android:layout_height="wrap_content" android:layout_weight="1" android:text="手机内存已用" />
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_bar_host_ram" />
                     <TextView android:id="@+id/tvPerfMem" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
                 </LinearLayout>
@@ -618,7 +618,7 @@
                     android:layout_marginTop="10dp"
                     android:orientation="horizontal">
                     <TextView style="@style/CardLabel" android:layout_width="0dp"
-                        android:layout_height="wrap_content" android:layout_weight="1" android:text="手机 swap 已用" />
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_bar_host_swap" />
                     <TextView android:id="@+id/tvPerfSwap" style="@style/CardValue"
                         android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" />
                 </LinearLayout>
@@ -651,7 +651,7 @@
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
                     <TextView style="@style/CardLabel" android:layout_width="0dp"
-                        android:layout_height="wrap_content" android:layout_weight="1" android:text="QEMU CPU 占用趋势" />
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_chart_cpu" />
                     <TextView android:id="@+id/tvChartCpuLegend"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="11.5sp" android:textColor="@color/primary" android:text="—" />
@@ -679,7 +679,7 @@
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
                     <TextView style="@style/CardLabel" android:layout_width="0dp"
-                        android:layout_height="wrap_content" android:layout_weight="1" android:text="QEMU 内存与换出趋势" />
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_chart_qemu_mem" />
                     <TextView android:id="@+id/tvChartQemuLegend"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="11.5sp" android:textColor="@color/text_secondary" android:text="—" />
@@ -707,7 +707,7 @@
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
                     <TextView style="@style/CardLabel" android:layout_width="0dp"
-                        android:layout_height="wrap_content" android:layout_weight="1" android:text="手机内存与 Swap 趋势" />
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_chart_host_mem" />
                     <TextView android:id="@+id/tvChartHostLegend"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="11.5sp" android:textColor="@color/text_secondary" android:text="—" />
@@ -735,7 +735,7 @@
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
                     <TextView style="@style/CardLabel" android:layout_width="0dp"
-                        android:layout_height="wrap_content" android:layout_weight="1" android:text="QEMU 换出压力占比" />
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_chart_swap_pressure" />
                     <TextView android:id="@+id/tvChartSwapPressureLegend"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="11.5sp" android:textColor="@color/text_secondary" android:text="—" />
@@ -763,7 +763,7 @@
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
                     <TextView style="@style/CardLabel" android:layout_width="0dp"
-                        android:layout_height="wrap_content" android:layout_weight="1" android:text="HA 服务与端口健康度" />
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_chart_service_health" />
                     <TextView android:id="@+id/tvChartServiceHealthLegend"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="11.5sp" android:textColor="@color/text_secondary" android:text="—" />
@@ -791,7 +791,7 @@
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
                     <TextView style="@style/CardLabel" android:layout_width="0dp"
-                        android:layout_height="wrap_content" android:layout_weight="1" android:text="HAOS 串口日志活跃速率" />
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_chart_log_activity" />
                     <TextView android:id="@+id/tvChartLogActivityLegend"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="11.5sp" android:textColor="@color/text_secondary" android:text="—" />
@@ -819,7 +819,7 @@
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
                     <TextView style="@style/CardLabel" android:layout_width="0dp"
-                        android:layout_height="wrap_content" android:layout_weight="1" android:text="存储余量与镜像占用" />
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/dash_chart_storage" />
                     <TextView android:id="@+id/tvChartStorageLegend"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="11.5sp" android:textColor="@color/text_secondary" android:text="—" />
@@ -838,7 +838,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="当前未开启任何监控图表，可在「设置 → 外观」中勾选需要展示的项目。"
+                android:text="@string/dash_perf_empty"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary"
                 android:visibility="gone" />

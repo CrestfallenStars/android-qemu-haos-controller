@@ -138,7 +138,7 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
                 TransportMode.ROOT -> {
                     val ok = RootShell.verifyRoot(timeoutSec = 15, force = true)
                     if (ok) TransportMode.ROOT else {
-                        brokenReason = "上次选择的「Root 模式」权限验证失败（可能已在 Magisk / KernelSU 中取消授权或 su 不可用），请重新授权或改选非 Root 模式。"
+                        brokenReason = getString(R.string.main_broken_root)
                         TransportMode.UNAVAILABLE
                     }
                 }
@@ -146,18 +146,18 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
                     val nr = RootShell.nonRoot()
                     when {
                         nr == null || !nr.isTermuxInstalled() -> {
-                            brokenReason = "未检测到 Termux，上次选择的「非 Root 模式」无法工作，请重新安装 Termux 或切换启动模式。"
+                            brokenReason = getString(R.string.main_broken_no_termux)
                             TransportMode.UNAVAILABLE
                         }
                         !nr.hasRunCommandPermission() -> {
-                            brokenReason = "Termux RUN_COMMAND 权限已被撤销，请重新授予权限或切换启动模式。"
+                            brokenReason = getString(R.string.main_broken_run_cmd)
                             TransportMode.UNAVAILABLE
                         }
                         else -> TransportMode.TERMUX_NON_ROOT
                     }
                 }
                 TransportMode.UNAVAILABLE -> {
-                    brokenReason = "当前启动模式不可用，请重新选择。"
+                    brokenReason = getString(R.string.main_broken_mode)
                     TransportMode.UNAVAILABLE
                 }
             }
@@ -179,11 +179,11 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
             if (verifiedMode == TransportMode.TERMUX_NON_ROOT && installStatus == null) {
                 val nr = RootShell.nonRoot()
                 val hsErr = nr?.lastHandshakeError.orEmpty()
-                if (hsErr.contains("allow-external-apps") || hsErr.contains("执行拒绝") || hsErr.contains("回调超时") || hsErr.contains("未授予")) {
+                if (isExternalAppsError(hsErr)) {
                     return@compute Triple(
                         SetupWizardLogic.StartupAction.LAUNCH_WIZARD,
                         preferred.wireValue,
-                        "Termux 外部调用通道已失效：$hsErr"
+                        getString(R.string.main_broken_ext_apps, hsErr)
                     )
                 }
             }
@@ -195,11 +195,11 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
             val preflight = runCatching { HaosCtl.installPreflight() }.getOrNull()
             if (verifiedMode == TransportMode.TERMUX_NON_ROOT && preflight == null) {
                 val hsErr = RootShell.nonRoot()?.lastHandshakeError.orEmpty()
-                if (hsErr.contains("allow-external-apps") || hsErr.contains("执行拒绝") || hsErr.contains("回调超时") || hsErr.contains("未授予")) {
+                if (isExternalAppsError(hsErr)) {
                     return@compute Triple(
                         SetupWizardLogic.StartupAction.LAUNCH_WIZARD,
                         preferred.wireValue,
-                        "Termux 外部调用通道未就绪：$hsErr"
+                        getString(R.string.main_broken_ext_apps_not_ready, hsErr)
                     )
                 }
             }
@@ -241,6 +241,16 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
             }
         }
     }
+
+    private fun isExternalAppsError(err: String): Boolean =
+        err.contains("allow-external-apps") ||
+            err.contains("rejected") ||
+            err.contains("Timed out") ||
+            err.contains("RUN_COMMAND") ||
+            err.contains("Missing") ||
+            err.contains("执行拒绝") ||
+            err.contains("回调超时") ||
+            err.contains("未授予")
 
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -375,13 +385,13 @@ class MainActivity : BaseActivity(), StatusStore.Listener, FullscreenHost {
         // Never conceal polling errors behind a fresh timestamp
         tvHeaderSub.text = when {
             s.error != null && s.at > 0L ->
-                "${s.error} · 上次成功 ${timeFmt.format(Date(s.at))}"
+                getString(R.string.main_error_last_ok, s.error, timeFmt.format(Date(s.at)))
             s.error != null ->
                 s.error
             st == null ->
-                if (s.loading) "正在读取状态…" else "状态不可用"
+                getString(if (s.loading) R.string.main_reading_status else R.string.main_status_unavailable)
             else ->
-                "更新于 ${timeFmt.format(Date(s.at))}"
+                getString(R.string.main_updated_at, timeFmt.format(Date(s.at)))
         }
         tvHeaderSub.setTextColor(
             themeColor(if (s.error != null) R.color.warn else R.color.text_secondary)

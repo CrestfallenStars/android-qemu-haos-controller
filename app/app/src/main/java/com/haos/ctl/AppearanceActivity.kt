@@ -17,6 +17,7 @@ import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.Collections
 import kotlin.math.roundToInt
@@ -36,6 +37,7 @@ class AppearanceActivity : BaseActivity() {
         var visible: Boolean
     )
 
+    private lateinit var tgLanguage: MaterialButtonToggleGroup
     private lateinit var rgTheme: RadioGroup
     private lateinit var swFollowFont: MaterialSwitch
     private lateinit var swFollowScale: MaterialSwitch
@@ -65,6 +67,7 @@ class AppearanceActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_appearance)
 
+        tgLanguage = findViewById(R.id.tgLanguage)
         rgTheme = findViewById(R.id.rgTheme)
         swFollowFont = findViewById(R.id.swFollowFont)
         swFollowScale = findViewById(R.id.swFollowScale)
@@ -91,6 +94,11 @@ class AppearanceActivity : BaseActivity() {
         }
         findViewById<View>(R.id.rowChartXStep).setOnClickListener { pickChartXStep() }
 
+        when (UiPrefs.language(this)) {
+            UiPrefs.LANG_EN -> tgLanguage.check(R.id.btnLangEn)
+            UiPrefs.LANG_ZH -> tgLanguage.check(R.id.btnLangZh)
+            else -> tgLanguage.check(R.id.btnLangSystem)
+        }
         when (UiPrefs.themeMode(this)) {
             UiPrefs.THEME_LIGHT -> rgTheme.check(R.id.rbThemeLight)
             UiPrefs.THEME_DARK -> rgTheme.check(R.id.rbThemeDark)
@@ -107,11 +115,24 @@ class AppearanceActivity : BaseActivity() {
         swChartServiceHealth.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_SERVICE_HEALTH)
         swChartLogActivity.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_LOG_ACTIVITY)
         swChartStorage.isChecked = UiPrefs.isPerfChartEnabled(this, UiPrefs.CHART_STORAGE)
-        tvChartXStepValue.text = UiPrefs.perfChartXScale(this).shortLabel
+        tvChartXStepValue.text = xStepShortLabel(UiPrefs.perfChartXScale(this).stepSec)
         updateScaleUi()
         setupCardOrderList()
         setPerfSettingsVisible(UiPrefs.isDashboardCardVisible(this, UiPrefs.CARD_PERF), animate = false)
         binding = false
+
+        tgLanguage.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (binding || !isChecked) return@addOnButtonCheckedListener
+            val target = when (checkedId) {
+                R.id.btnLangEn -> UiPrefs.LANG_EN
+                R.id.btnLangZh -> UiPrefs.LANG_ZH
+                else -> UiPrefs.LANG_SYSTEM
+            }
+            if (target != UiPrefs.language(this)) {
+                UiPrefs.setLanguage(this, target)
+                recreate()
+            }
+        }
 
         rgTheme.setOnCheckedChangeListener { _, checkedId ->
             if (binding) return@setOnCheckedChangeListener
@@ -178,20 +199,34 @@ class AppearanceActivity : BaseActivity() {
         super.onDestroy()
     }
 
+    private fun xStepLabel(stepSec: Int): String = when (stepSec) {
+        10 -> getString(R.string.app_x_step_10)
+        60 -> getString(R.string.app_x_step_60)
+        120 -> getString(R.string.app_x_step_120)
+        else -> getString(R.string.app_x_step_30)
+    }
+
+    private fun xStepShortLabel(stepSec: Int): String = when (stepSec) {
+        10 -> getString(R.string.app_x_step_10_short)
+        60 -> getString(R.string.app_x_step_60_short)
+        120 -> getString(R.string.app_x_step_120_short)
+        else -> getString(R.string.app_x_step_30_short)
+    }
+
     private fun pickChartXStep() {
         val scales = UiPrefs.CHART_X_SCALES
         val current = UiPrefs.perfChartXScale(this)
         val checked = scales.indexOfFirst { it.stepSec == current.stepSec }.coerceAtLeast(0)
-        val labels = scales.map { it.label }.toTypedArray()
+        val labels = scales.map { xStepLabel(it.stepSec) }.toTypedArray()
         alertDialogBuilder()
-            .setTitle("图表 X 轴单位间距")
+            .setTitle(getString(R.string.app_lbl_x_step))
             .setSingleChoiceItems(labels, checked) { dlg, which ->
                 val chosen = scales[which]
                 UiPrefs.setPerfChartXStepSec(this, chosen.stepSec)
-                tvChartXStepValue.text = chosen.shortLabel
+                tvChartXStepValue.text = xStepShortLabel(chosen.stepSec)
                 dlg.dismiss()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
@@ -323,10 +358,26 @@ class AppearanceActivity : BaseActivity() {
         cardItems.clear()
         for (id in UiPrefs.dashboardCardOrder(this)) {
             val (title, sub, req) = when (id) {
-                UiPrefs.CARD_CONTROL -> Triple("控制面板", "主状态与启停 / 网页 / 重启按钮（不可关闭）", true)
-                UiPrefs.CARD_STATUS -> Triple("运行状态", "HAOS 时长、QEMU 内存与宿主服务", false)
-                UiPrefs.CARD_PHONE -> Triple("手机资源", "手机内存、Swap、磁盘与局域网 IP", false)
-                else -> Triple("性能监控面板", "内存进度条与实时性能趋势图表", false)
+                UiPrefs.CARD_CONTROL -> Triple(
+                    getString(R.string.app_card_control_title),
+                    getString(R.string.app_card_control_sub),
+                    true
+                )
+                UiPrefs.CARD_STATUS -> Triple(
+                    getString(R.string.app_card_status_title),
+                    getString(R.string.app_card_status_sub),
+                    false
+                )
+                UiPrefs.CARD_PHONE -> Triple(
+                    getString(R.string.app_card_phone_title),
+                    getString(R.string.app_card_phone_sub),
+                    false
+                )
+                else -> Triple(
+                    getString(R.string.app_card_perf_title),
+                    getString(R.string.app_card_perf_sub),
+                    false
+                )
             }
             cardItems.add(
                 CardItem(
@@ -402,7 +453,7 @@ class AppearanceActivity : BaseActivity() {
         sbFontScale.isEnabled = !follow
         val scale = if (follow) systemFontScale() else UiPrefs.fontScale(this)
         val percent = (scale * 100).roundToInt()
-        tvScaleValue.text = if (follow) "跟随系统（$percent%）" else "$percent%"
+        tvScaleValue.text = if (follow) getString(R.string.app_scale_follow, percent) else "$percent%"
         sbFontScale.progress = scaleToProgress(scale)
     }
 

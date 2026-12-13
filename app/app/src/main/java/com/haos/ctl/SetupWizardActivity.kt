@@ -35,6 +35,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import rikka.shizuku.Shizuku
+import java.util.Locale
 
 /**
  * 5-step visual one-click setup & repair wizard backed by contract v3.1:
@@ -169,7 +170,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             } else {
                 shizukuRunningAction = false
                 tvModeShizukuResult.visibility = View.VISIBLE
-                tvModeShizukuResult.text = "未授予 Shizuku 权限，你仍可正常使用标准非 Root 模式。"
+                tvModeShizukuResult.text = getString(R.string.wiz_shizuku_denied)
                 lastModeProbe?.let { renderModeSelectionUi(it) }
             }
         }
@@ -209,7 +210,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         } else {
             Toast.makeText(
                 this,
-                "无法自动映射该 URI，请手动输入 Termux 可读路径（如 /sdcard/Download/...）",
+                getString(R.string.wiz_s3_err_uri),
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -339,7 +340,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                     showModeAuthStatus(
                         loading = false,
                         isError = true,
-                        message = "未授予 Termux RUN_COMMAND 权限。请在系统弹窗点击允许（或到系统设置 → 应用权限中开启），或改选 Root 模式。"
+                        message = getString(R.string.wiz_err_runcmd_denied)
                     )
                     updateModeConfirmCta()
                 }
@@ -370,7 +371,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             findViewById(R.id.step4Container)
         )
 
-        btnSkip.text = if (fromSettings) "关闭" else "跳过"
+        btnSkip.text = getString(if (fromSettings) R.string.common_close else R.string.common_skip)
 
         // Step 1 (Mode Selection)
         cardAuthBroken = findViewById(R.id.cardAuthBroken)
@@ -523,14 +524,14 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         findViewById<View>(R.id.btnModeCopyCmd).setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("termux-setup", TermuxBootstrap.NON_ROOT_SETUP_CMD))
-            Toast.makeText(this, "已复制命令，请到 Termux 粘贴执行", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.wiz_toast_cmd_copied), Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.btnModeOpenTermux).setOnClickListener {
             val launch = packageManager.getLaunchIntentForPackage(TermuxNonRootTransport.TERMUX_PKG)
             if (launch != null) {
                 startActivity(launch)
             } else {
-                Toast.makeText(this, "未安装 Termux", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.wiz_toast_no_termux), Toast.LENGTH_SHORT).show()
             }
         }
         cbModeTermuxCmdDone.setOnCheckedChangeListener { _, checked ->
@@ -560,14 +561,14 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         findViewById<View>(R.id.btnCopySetupCmd).setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("termux-setup", TermuxBootstrap.NON_ROOT_SETUP_CMD))
-            Toast.makeText(this, "已复制命令，请到 Termux 粘贴执行", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.wiz_toast_cmd_copied), Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.btnOpenTermux).setOnClickListener {
             val launch = packageManager.getLaunchIntentForPackage(TermuxNonRootTransport.TERMUX_PKG)
             if (launch != null) {
                 startActivity(launch)
             } else {
-                Toast.makeText(this, "未安装 Termux", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.wiz_toast_no_termux), Toast.LENGTH_SHORT).show()
             }
         }
         findViewById<View>(R.id.btnRecheck).setOnClickListener {
@@ -591,7 +592,13 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         }
         findViewById<View>(R.id.btnPickImageFile).setOnClickListener {
             runCatching { pickLocalImageLauncher.launch(arrayOf("*/*")) }
-                .onFailure { Toast.makeText(this, "无法打开文件选择器：${it.message}", Toast.LENGTH_SHORT).show() }
+                .onFailure {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.wiz_s3_err_picker, it.message ?: ""),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
         }
         findViewById<View>(R.id.rowAdvParamsHeader).setOnClickListener { toggleAdvParams() }
         findViewById<View>(R.id.rowWizMem).setOnClickListener {
@@ -599,27 +606,27 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             val labels = choices.map { "$it MB" }.toTypedArray()
             val idx = choices.indexOf(selectedMemMb).coerceAtLeast(0)
             alertDialogBuilder()
-                .setTitle("虚拟机内存（MB）")
+                .setTitle(getString(R.string.wiz_s3_vm_mem))
                 .setSingleChoiceItems(labels, idx) { dlg, which ->
                     selectedMemMb = choices[which]
                     updateStep2ParamsDisplay()
                     dlg.dismiss()
                 }
-                .setNegativeButton("取消", null)
+                .setNegativeButton(getString(R.string.common_cancel), null)
                 .show()
         }
         rowWizSwap.setOnClickListener {
             val choices = listOf(0, 1024, 2048, 3072)
-            val labels = choices.map { if (it == 0) "0 MB（关闭）" else "$it MB" }.toTypedArray()
+            val labels = choices.map { if (it == 0) getString(R.string.wiz_s3_swap_zero) else "$it MB" }.toTypedArray()
             val idx = choices.indexOf(selectedSwapMb).coerceAtLeast(0)
             alertDialogBuilder()
-                .setTitle("Swap 大小（MB）")
+                .setTitle(getString(R.string.set_lbl_swap))
                 .setSingleChoiceItems(labels, idx) { dlg, which ->
                     selectedSwapMb = choices[which]
                     updateStep2ParamsDisplay()
                     dlg.dismiss()
                 }
-                .setNegativeButton("取消", null)
+                .setNegativeButton(getString(R.string.common_cancel), null)
                 .show()
         }
         findViewById<View>(R.id.btnStep2Back).setOnClickListener { goToStep(STEP_PREFLIGHT) }
@@ -699,7 +706,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             STEP_IMAGE -> goToStep(STEP_PREFLIGHT)
             STEP_DEPLOY -> {
                 if (lastInstallStatus?.state == "running") {
-                    Toast.makeText(this, "部署正在后台运行，可随时返回本页继续查看", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.wiz_s4_toast_bg), Toast.LENGTH_SHORT).show()
                 }
                 finish()
             }
@@ -717,7 +724,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
     /** Runs purely passive detection (never spawns `su` or sends `RUN_COMMAND`). */
     private fun runPassiveModeProbe(initialSelection: Boolean) {
         val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown"
-        tvModeDeviceInfo.text = "当前设备：$abi · Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）"
+        tvModeDeviceInfo.text = getString(R.string.wiz_device_info, abi, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
 
         val nr = RootShell.nonRoot()
         val probe = SetupWizardLogic.ModeProbe(
@@ -732,7 +739,11 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             val prev = RootShell.preferredMode()
             selectedLaunchMode = SetupWizardLogic.recommendLaunchMode(probe, prev)
             // Only pre-check step 1 if user was ALREADY successfully using Non-Root and not recovering from an external-apps failure
-            val brokenExternalApps = brokenReasonText?.contains("allow-external-apps") == true ||
+            val brokenLower = brokenReasonText?.lowercase(Locale.ROOT) ?: ""
+            val brokenExternalApps = brokenLower.contains("allow-external-apps") ||
+                brokenLower.contains("external call") ||
+                brokenLower.contains("rejected") ||
+                brokenLower.contains("denied") ||
                 brokenReasonText?.contains("外部调用") == true ||
                 brokenReasonText?.contains("拒绝") == true
             nonRootCmdConfirmed = (prev == TransportMode.TERMUX_NON_ROOT && probe.hasRunCommandPerm && !brokenExternalApps)
@@ -754,19 +765,17 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
         // Mandatory Termux Prerequisite Card (applies to BOTH Root & Non-Root!)
         if (probe.termuxInstalled) {
-            tvTermuxPrereqBadge.text = "已安装"
+            tvTermuxPrereqBadge.text = getString(R.string.wiz_termux_installed)
             tvTermuxPrereqBadge.background = themeDrawable(R.drawable.bg_pill_ok)
             tvTermuxPrereqBadge.setTextColor(themeColor(R.color.ok))
-            tvTermuxPrereqDesc.text =
-                "无论选择 Root 模式还是非 Root 模式，本应用均依赖 Termux 提供 QEMU、UEFI 固件与后台运行环境。已检测到 Termux；若刚安装尚未打开过，请先打开一次完成初始化。"
+            tvTermuxPrereqDesc.text = getString(R.string.wiz_termux_installed_desc)
             llTermuxPrereqDownload.visibility = View.GONE
             btnPrereqOpenTermux.visibility = View.VISIBLE
         } else {
-            tvTermuxPrereqBadge.text = "未安装 · 必需"
+            tvTermuxPrereqBadge.text = getString(R.string.wiz_termux_missing)
             tvTermuxPrereqBadge.background = themeDrawable(R.drawable.bg_pill_bad)
             tvTermuxPrereqBadge.setTextColor(themeColor(R.color.warn))
-            tvTermuxPrereqDesc.text =
-                "无论选择 Root 模式还是非 Root 模式，本应用都必须依赖 Termux 才能运行 QEMU / HAOS。请先从 F-Droid 或 GitHub Releases 安装 Termux（不要用已停更的 Google Play 版），安装后打开一次再点「重新检测」。"
+            tvTermuxPrereqDesc.text = getString(R.string.wiz_termux_missing_desc)
             llTermuxPrereqDownload.visibility = View.VISIBLE
             btnPrereqOpenTermux.visibility = View.GONE
         }
@@ -774,54 +783,56 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         // Root card availability badge & passive detail
         when {
             !probe.termuxInstalled -> {
-                tvRootAvailBadge.text = "需先装 Termux"
+                tvRootAvailBadge.text = getString(R.string.wiz_need_termux_first)
                 tvRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_caution)
                 tvRootAvailBadge.setTextColor(themeColor(R.color.caution))
-                tvRootDetectDetail.text = if (probe.suBinaryDetected || probe.rootVerified) {
-                    "自检状态：检测到系统 su，但缺少必需的 Termux 运行环境；请先完成上方 Termux 安装。"
-                } else {
-                    "自检状态：未检测到 su 且未安装 Termux。"
-                }
+                tvRootDetectDetail.text = getString(
+                    if (probe.suBinaryDetected || probe.rootVerified) {
+                        R.string.wiz_root_su_no_termux
+                    } else {
+                        R.string.wiz_root_neither
+                    }
+                )
             }
             probe.rootVerified -> {
-                tvRootAvailBadge.text = "已授权 · 推荐"
+                tvRootAvailBadge.text = getString(R.string.wiz_root_granted_rec)
                 tvRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_ok)
                 tvRootAvailBadge.setTextColor(themeColor(R.color.ok))
-                tvRootDetectDetail.text = "自检状态：Termux 已就绪且已获得 Root 权限，无需再次弹窗，点击下方按钮即可继续。"
+                tvRootDetectDetail.text = getString(R.string.wiz_root_granted_detail)
             }
             probe.suBinaryDetected -> {
-                tvRootAvailBadge.text = "可用 · 推荐"
+                tvRootAvailBadge.text = getString(R.string.wiz_root_avail_rec)
                 tvRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_info)
                 tvRootAvailBadge.setTextColor(themeColor(R.color.primary))
-                tvRootDetectDetail.text = "自检状态：检测到系统 su 且 Termux 已安装；确认后将请求一次 Root 授权并校验 Termux 初始化状态。"
+                tvRootDetectDetail.text = getString(R.string.wiz_root_avail_detail)
             }
             else -> {
-                tvRootAvailBadge.text = "未检测到 su"
+                tvRootAvailBadge.text = getString(R.string.wiz_root_no_su)
                 tvRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_idle)
                 tvRootAvailBadge.setTextColor(themeColor(R.color.text_secondary))
-                tvRootDetectDetail.text = "自检状态：未发现 su 文件（可能未 Root；如使用 KernelSU / APatch 请先在管理器中对本应用放行后再点「重新检测」）。"
+                tvRootDetectDetail.text = getString(R.string.wiz_root_no_su_detail)
             }
         }
 
         // Non-Root card availability badge & passive detail
         when {
             !probe.termuxInstalled -> {
-                tvNonRootAvailBadge.text = "需先装 Termux"
+                tvNonRootAvailBadge.text = getString(R.string.wiz_need_termux_first)
                 tvNonRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_caution)
                 tvNonRootAvailBadge.setTextColor(themeColor(R.color.caution))
-                tvNonRootDetectDetail.text = "自检状态：未检测到 Termux，请先在上方「必需前置环境」完成安装并打开一次。"
+                tvNonRootDetectDetail.text = getString(R.string.wiz_nonroot_no_termux)
             }
             probe.hasRunCommandPerm -> {
-                tvNonRootAvailBadge.text = "已授权 · 可用"
+                tvNonRootAvailBadge.text = getString(R.string.wiz_nonroot_granted)
                 tvNonRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_ok)
                 tvNonRootAvailBadge.setTextColor(themeColor(R.color.ok))
-                tvNonRootDetectDetail.text = "自检状态：已安装 Termux 且已授予 RUN_COMMAND 权限；确认 Termux 已开启外部调用后即可校验通信。"
+                tvNonRootDetectDetail.text = getString(R.string.wiz_nonroot_granted_detail)
             }
             else -> {
-                tvNonRootAvailBadge.text = "可用（需配置）"
+                tvNonRootAvailBadge.text = getString(R.string.wiz_nonroot_needs_cfg)
                 tvNonRootAvailBadge.background = themeDrawable(R.drawable.bg_pill_info)
                 tvNonRootAvailBadge.setTextColor(themeColor(R.color.primary))
-                tvNonRootDetectDetail.text = "自检状态：已安装 Termux；请按下方顺序先在 Termux 开启外部调用，再弹窗授予 RUN_COMMAND 权限。"
+                tvNonRootDetectDetail.text = getString(R.string.wiz_nonroot_needs_cfg_detail)
             }
         }
 
@@ -832,14 +843,13 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             renderModeShizukuCard()
             cardModeNonRootGuide.visibility = if (probe.termuxInstalled) View.VISIBLE else View.GONE
             if (probe.termuxInstalled) {
-                tvModeNonRootChecklist.text = when {
-                    !nonRootCmdConfirmed ->
-                        "请先完成第 1 步（在 Termux 粘贴执行命令）并勾选上方确认，再点下方按钮弹出授权框并校验通信。"
-                    !probe.hasRunCommandPerm ->
-                        "第 1 步已确认。点击下方按钮将弹出系统 RUN_COMMAND 授权框，允许后立即自动校验 Termux 通信。"
-                    else ->
-                        "第 1 步已确认且已授予 RUN_COMMAND 权限。点击下方按钮立即校验 Termux 通信是否畅通。"
-                }
+                tvModeNonRootChecklist.text = getString(
+                    when {
+                        !nonRootCmdConfirmed -> R.string.wiz_nonroot_step2_need1
+                        !probe.hasRunCommandPerm -> R.string.wiz_nonroot_step2_need_perm
+                        else -> R.string.wiz_nonroot_step2_ready
+                    }
+                )
             }
         } else {
             cardModeShizuku.visibility = View.GONE
@@ -853,54 +863,53 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         val st = ShizukuHelper.probeState(this)
         when (st) {
             ShizukuHelper.State.UNSUPPORTED_OS -> {
-                tvModeShizukuBadge.text = "仅限 Android 11+"
+                tvModeShizukuBadge.text = getString(R.string.wiz_shizuku_badge_os)
                 tvModeShizukuBadge.background = themeDrawable(R.drawable.bg_pill_idle)
                 tvModeShizukuBadge.setTextColor(themeColor(R.color.text_secondary))
-                tvModeShizukuDesc.text =
-                    "当前为 Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}），系统不支持免电脑原生无线调试配对，已关闭此可选项。标准非 Root 模式不受影响。"
+                tvModeShizukuDesc.text = getString(R.string.wiz_shizuku_desc_os, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
                 btnModeShizukuAction.isEnabled = false
                 btnModeShizukuAction.alpha = 0.45f
-                btnModeShizukuAction.text = "当前系统不支持（需 Android 11+）"
+                btnModeShizukuAction.text = getString(R.string.wiz_shizuku_btn_os)
             }
             ShizukuHelper.State.NOT_INSTALLED -> {
-                tvModeShizukuBadge.text = "可选 · 未安装"
+                tvModeShizukuBadge.text = getString(R.string.wiz_shizuku_badge_not_inst)
                 tvModeShizukuBadge.background = themeDrawable(R.drawable.bg_pill_idle)
                 tvModeShizukuBadge.setTextColor(themeColor(R.color.text_secondary))
-                tvModeShizukuDesc.text =
-                    "可选增强（兼容 Shizuku / Shizuku-Next / Shizuku+）：利用 Android 11+ 原生无线调试，可一键自动授予 RUN_COMMAND 与通知权限、同时将本应用与 Termux 加入省电白名单并设为 active 档位，以及 Android 12+ 一键解除幽灵进程限制。不装也可正常使用。"
+                tvModeShizukuDesc.text = getString(R.string.wiz_shizuku_desc_not_inst)
                 btnModeShizukuAction.isEnabled = !shizukuRunningAction
                 btnModeShizukuAction.alpha = 1f
-                btnModeShizukuAction.text = "获取 Shizuku（可选）"
+                btnModeShizukuAction.text = getString(R.string.wiz_shizuku_btn_get)
             }
             ShizukuHelper.State.NOT_RUNNING -> {
-                tvModeShizukuBadge.text = "已安装 · 未启动"
+                tvModeShizukuBadge.text = getString(R.string.wiz_shizuku_badge_stopped)
                 tvModeShizukuBadge.background = themeDrawable(R.drawable.bg_pill_caution)
                 tvModeShizukuBadge.setTextColor(themeColor(R.color.caution))
-                tvModeShizukuDesc.text =
-                    "检测到已安装 Shizuku，但服务尚未启动。请打开 Shizuku 通过「无线调试」启动后，返回点「重新检测」即可一键完成双白名单保活、自动授权与解除幽灵进程限制。"
+                tvModeShizukuDesc.text = getString(R.string.wiz_shizuku_desc_stopped)
                 btnModeShizukuAction.isEnabled = !shizukuRunningAction
                 btnModeShizukuAction.alpha = 1f
-                btnModeShizukuAction.text = "打开 Shizuku 启动服务"
+                btnModeShizukuAction.text = getString(R.string.wiz_shizuku_btn_open)
             }
             ShizukuHelper.State.NEED_PERMISSION -> {
-                tvModeShizukuBadge.text = "可用 · 待授权"
+                tvModeShizukuBadge.text = getString(R.string.wiz_shizuku_badge_need_perm)
                 tvModeShizukuBadge.background = themeDrawable(R.drawable.bg_pill_info)
                 tvModeShizukuBadge.setTextColor(themeColor(R.color.primary))
-                tvModeShizukuDesc.text =
-                    "Shizuku 服务正在运行。点击下方授权后将一键执行：① 自动授予 RUN_COMMAND 与通知权限；② 将本应用与 Termux 同时加入省电白名单并设为 active 活跃档位；③ Android 12+ 自动解除幽灵进程限制。"
+                tvModeShizukuDesc.text = getString(R.string.wiz_shizuku_desc_need_perm)
                 btnModeShizukuAction.isEnabled = !shizukuRunningAction
                 btnModeShizukuAction.alpha = if (shizukuRunningAction) 0.55f else 1f
-                btnModeShizukuAction.text = if (shizukuRunningAction) "正在执行 Shizuku 优化…" else "授权 Shizuku 并一键优化"
+                btnModeShizukuAction.text = getString(
+                    if (shizukuRunningAction) R.string.wiz_shizuku_btn_running else R.string.wiz_shizuku_btn_auth
+                )
             }
             ShizukuHelper.State.READY -> {
-                tvModeShizukuBadge.text = "已就绪"
+                tvModeShizukuBadge.text = getString(R.string.setup_pill_ready)
                 tvModeShizukuBadge.background = themeDrawable(R.drawable.bg_pill_ok)
                 tvModeShizukuBadge.setTextColor(themeColor(R.color.ok))
-                tvModeShizukuDesc.text =
-                    "Shizuku 已授权就绪！点击下方按钮即可一键自动授予 RUN_COMMAND / 通知权限、配置本应用 + Termux 双省电白名单与活跃保活，并在 Android 12+ 上解除幽灵进程限制。"
+                tvModeShizukuDesc.text = getString(R.string.wiz_shizuku_desc_ready)
                 btnModeShizukuAction.isEnabled = !shizukuRunningAction
                 btnModeShizukuAction.alpha = if (shizukuRunningAction) 0.55f else 1f
-                btnModeShizukuAction.text = if (shizukuRunningAction) "正在执行 Shizuku 优化…" else "一键执行权限授予与保活优化"
+                btnModeShizukuAction.text = getString(
+                    if (shizukuRunningAction) R.string.wiz_shizuku_btn_running else R.string.wiz_shizuku_btn_run
+                )
             }
         }
     }
@@ -924,7 +933,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 if (!ShizukuHelper.requestPermission(REQ_SHIZUKU_PERM)) {
                     shizukuRunningAction = false
                     tvModeShizukuResult.visibility = View.VISIBLE
-                    tvModeShizukuResult.text = "无法拉起 Shizuku 授权弹窗，请确认 Shizuku 服务正常运行。"
+                    tvModeShizukuResult.text = getString(R.string.wiz_shizuku_prompt_err)
                     renderModeShizukuCard()
                 }
             }
@@ -936,7 +945,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         shizukuRunningAction = true
         renderModeShizukuCard()
         tvModeShizukuResult.visibility = View.VISIBLE
-        tvModeShizukuResult.text = "正在通过 Shizuku 执行自动授权与保活加固…"
+        tvModeShizukuResult.text = getString(R.string.wiz_shizuku_running_msg)
         val appCtx = applicationContext
         Actions.compute({
             ShizukuHelper.runAllNonRootOptimizations(appCtx)
@@ -944,7 +953,9 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             if (isFinishing || isDestroyed) return@compute
             shizukuRunningAction = false
             tvModeShizukuResult.visibility = View.VISIBLE
-            tvModeShizukuResult.text = res.text().ifBlank { if (res.ok) "Shizuku 优化已完成" else "执行失败 rc=${res.code}" }
+            tvModeShizukuResult.text = res.text().ifBlank {
+                if (res.ok) getString(R.string.wiz_shizuku_done) else getString(R.string.adv_shizuku_exec_failed, res.code)
+            }
             runPassiveModeProbe(initialSelection = false)
         }
     }
@@ -954,7 +965,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         if (launch != null) {
             startActivity(launch)
         } else {
-            Toast.makeText(this, "未安装 Termux", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.wiz_toast_no_termux), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -963,32 +974,34 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         if (modeAuthorizing) {
             btnStepModeConfirm.isEnabled = false
             btnStepModeConfirm.alpha = 0.55f
-            btnStepModeConfirm.text = "正在等待权限确认…"
+            btnStepModeConfirm.text = getString(R.string.wiz_btn_waiting_auth)
             return
         }
         if (probe?.termuxInstalled != true) {
             btnStepModeConfirm.isEnabled = false
             btnStepModeConfirm.alpha = 0.45f
-            btnStepModeConfirm.text = "请先安装 Termux 后重新检测"
+            btnStepModeConfirm.text = getString(R.string.wiz_btn_install_termux_first)
             return
         }
         if (selectedLaunchMode == TransportMode.ROOT) {
             btnStepModeConfirm.isEnabled = true
-            btnStepModeConfirm.text = when {
-                probe.rootVerified -> "使用 Root 模式并继续体检"
-                probe.suBinaryDetected -> "请求 Root 授权并继续"
-                else -> "尝试验证 Root 授权并继续"
-            }
+            btnStepModeConfirm.text = getString(
+                when {
+                    probe.rootVerified -> R.string.wiz_btn_root_continue
+                    probe.suBinaryDetected -> R.string.wiz_btn_root_request
+                    else -> R.string.wiz_btn_root_try
+                }
+            )
         } else {
             if (!nonRootCmdConfirmed) {
                 btnStepModeConfirm.isEnabled = false
-                btnStepModeConfirm.text = "请先完成第 1 步并在上方勾选确认"
+                btnStepModeConfirm.text = getString(R.string.wiz_btn_nonroot_need1)
             } else if (!probe.hasRunCommandPerm) {
                 btnStepModeConfirm.isEnabled = true
-                btnStepModeConfirm.text = "第 2 步：弹窗授权并校验通信"
+                btnStepModeConfirm.text = getString(R.string.wiz_btn_nonroot_step2)
             } else {
                 btnStepModeConfirm.isEnabled = true
-                btnStepModeConfirm.text = "校验 Termux 通信并继续"
+                btnStepModeConfirm.text = getString(R.string.wiz_btn_nonroot_verify)
             }
         }
         btnStepModeConfirm.alpha = if (btnStepModeConfirm.isEnabled) 1f else 0.45f
@@ -1016,7 +1029,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             showModeAuthStatus(
                 loading = false,
                 isError = true,
-                message = "未检测到 Termux。无论 Root 模式还是非 Root 模式都必需先安装并打开一次 Termux。"
+                message = getString(R.string.wiz_err_no_termux)
             )
             return
         }
@@ -1027,7 +1040,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 showModeAuthStatus(
                     loading = false,
                     isError = true,
-                    message = "请先复制上方命令并在 Termux 中粘贴执行，完成后勾选确认框再进行弹窗授权与通信校验。"
+                    message = getString(R.string.wiz_err_step1_unchecked)
                 )
                 return
             }
@@ -1039,7 +1052,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 showModeAuthStatus(
                     loading = true,
                     isError = false,
-                    message = "正在等待系统弹窗授予 Termux RUN_COMMAND 权限…"
+                    message = getString(R.string.wiz_msg_wait_runcmd)
                 )
                 ActivityCompat.requestPermissions(
                     this,
@@ -1058,7 +1071,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         showModeAuthStatus(
             loading = true,
             isError = false,
-            message = "正在请求 / 验证 Root 权限并检查 Termux 初始化状态（最多等待 30 秒）…"
+            message = getString(R.string.wiz_msg_verify_root)
         )
         Actions.compute({
             val granted = RootShell.verifyRoot(timeoutSec = 30, force = !RootShell.isRootVerified())
@@ -1073,7 +1086,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 showModeAuthStatus(
                     loading = false,
                     isError = true,
-                    message = "未获得 Root 授权（拒绝、超时或设备未 Root）。请确认已在 Magisk / KernelSU 中允许本应用后重试，或改选「非 Root 模式」。"
+                    message = getString(R.string.wiz_err_root_failed)
                 )
                 updateModeConfirmCta()
             } else if (!termuxReady) {
@@ -1081,7 +1094,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 showModeAuthStatus(
                     loading = false,
                     isError = true,
-                    message = "已获得 Root 授权，但检测到 Termux 尚未完成首次初始化（缺少 usr/bin/bash）。请先点击上方「打开 Termux」等待其初始化完成，再点击下方按钮继续。"
+                    message = getString(R.string.wiz_err_termux_uninit)
                 )
                 updateModeConfirmCta()
             } else {
@@ -1103,7 +1116,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         if (nr == null || !nr.isTermuxInstalled() || !nr.hasRunCommandPermission()) {
             modeAuthorizing = false
             runPassiveModeProbe(initialSelection = false)
-            showModeAuthStatus(loading = false, isError = true, message = "Termux 未安装或尚未授予 RUN_COMMAND 权限。")
+            showModeAuthStatus(loading = false, isError = true, message = getString(R.string.wiz_err_nonroot_unready))
             return
         }
         modeAuthorizing = true
@@ -1111,7 +1124,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         showModeAuthStatus(
             loading = true,
             isError = false,
-            message = "正在通过 Termux RUN_COMMAND 验证外部调用通道（allow-external-apps）…"
+            message = getString(R.string.wiz_msg_verify_nonroot)
         )
         Actions.compute({
             nr.pingExternalApps(timeoutSec = 12)
@@ -1133,7 +1146,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 showModeAuthStatus(
                     loading = false,
                     isError = true,
-                    message = "Termux 外部调用验证失败：${res.text().ifBlank { "rc=${res.code}" }}\n请先复制上方命令在 Termux 执行，再点「验证 Termux 通道并继续」。"
+                    message = getString(R.string.wiz_err_nonroot_verify, res.text().ifBlank { "rc=${res.code}" })
                 )
                 updateModeConfirmCta()
             }
@@ -1147,7 +1160,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         val nr = RootShell.nonRoot()
         val termuxInstalled = nr?.isTermuxInstalled() == true
         val hasPerm = nr?.hasRunCommandPermission() == true
-        tvDeviceSummary.text = "架构：$abi · Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）"
+        tvDeviceSummary.text = getString(R.string.wiz_s2_device_summary, abi, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
 
         Actions.compute({
             RootShell.activeMode()
@@ -1155,14 +1168,14 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             if (isFinishing || isDestroyed) return@compute
             when (mode) {
                 TransportMode.ROOT -> {
-                    tvModeBadge.text = "Root 模式"
+                    tvModeBadge.text = getString(R.string.wiz_s2_badge_root)
                     tvModeBadge.background = themeDrawable(R.drawable.bg_pill_ok)
                     tvModeBadge.setTextColor(themeColor(R.color.ok))
                     cardTermuxMissing.visibility = View.GONE
                     cardNonRootSetup.visibility = View.GONE
                 }
                 TransportMode.TERMUX_NON_ROOT -> {
-                    tvModeBadge.text = "非 Root 模式"
+                    tvModeBadge.text = getString(R.string.wiz_s2_badge_nonroot)
                     tvModeBadge.background = themeDrawable(R.drawable.bg_pill_info)
                     tvModeBadge.setTextColor(themeColor(R.color.primary))
                     cardTermuxMissing.visibility = View.GONE
@@ -1170,13 +1183,13 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 }
                 TransportMode.UNAVAILABLE -> {
                     if (!termuxInstalled && RootShell.preferredMode() == TransportMode.TERMUX_NON_ROOT) {
-                        tvModeBadge.text = "缺少 Termux"
+                        tvModeBadge.text = getString(R.string.wiz_s2_badge_no_termux)
                         tvModeBadge.background = themeDrawable(R.drawable.bg_pill_bad)
                         tvModeBadge.setTextColor(themeColor(R.color.warn))
                         cardTermuxMissing.visibility = View.VISIBLE
                         cardNonRootSetup.visibility = View.GONE
                     } else {
-                        tvModeBadge.text = "待授权"
+                        tvModeBadge.text = getString(R.string.wiz_s2_badge_need_auth)
                         tvModeBadge.background = themeDrawable(R.drawable.bg_pill_caution)
                         tvModeBadge.setTextColor(themeColor(R.color.caution))
                         cardTermuxMissing.visibility = View.GONE
@@ -1202,12 +1215,12 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             if (autoBootstrapIfMissing) {
                 val bs = HaosCtl.bootstrapTermux(ctx)
                 if (!bs.ok) {
-                    bsErr = "部署控制脚本失败 rc=${bs.code}\n${bs.text()}"
+                    bsErr = getString(R.string.wiz_s2_err_bootstrap, bs.code, bs.text())
                 }
             }
             val mode = RootShell.activeMode()
             if (mode == TransportMode.UNAVAILABLE) {
-                return@compute Triple(null as InstallPreflight?, null as CapabilitySet?, bsErr ?: "未检测到可用的 Root 或 Termux 通道，请先完成上方配置。")
+                return@compute Triple(null as InstallPreflight?, null as CapabilitySet?, bsErr ?: getString(R.string.wiz_s2_err_no_channel))
             }
             var pfRaw = HaosCtl.installPreflightRaw()
             if (!pfRaw.ok && !autoBootstrapIfMissing && (pfRaw.code == 127 || pfRaw.err.contains("No such file") || pfRaw.err.contains("haosctl"))) {
@@ -1222,7 +1235,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             val err = when {
                 bsErr != null -> bsErr
                 pf != null -> null
-                else -> "环境体检失败 rc=${pfRaw.code}\n${pfRaw.text().take(500)}"
+                else -> getString(R.string.wiz_s2_err_pf, pfRaw.code, pfRaw.text().take(500))
             }
             Triple(pf, cap, err)
         }) { (pf, cap, err) ->
@@ -1235,7 +1248,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 preflight = null
                 llPreflightChecks.removeAllViews()
                 tvPreflightError.visibility = View.VISIBLE
-                tvPreflightError.text = err ?: "无法解析体检结果"
+                tvPreflightError.text = err ?: getString(R.string.wiz_s2_err_parse)
                 btnBootstrapScripts.visibility = if (RootShell.activeMode() != TransportMode.UNAVAILABLE) View.VISIBLE else View.GONE
                 cardExistingPolicy.visibility = View.GONE
                 btnStep1Next.isEnabled = false
@@ -1254,7 +1267,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             // Also check if an install job is already running in background
             Actions.compute({ runCatching { HaosCtl.installStatus() }.getOrNull() }) { ist ->
                 if (!isFinishing && !isDestroyed && ist?.state == "running" && currentStep == STEP_PREFLIGHT) {
-                    Toast.makeText(this, "检测到后台正在执行部署任务，已自动接管进度", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, getString(R.string.wiz_s2_toast_resume), Toast.LENGTH_SHORT).show()
                     goToStep(STEP_DEPLOY)
                 }
             }
@@ -1263,19 +1276,19 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
     private fun renderCapabilitiesSummary(cap: CapabilitySet) {
         val items = listOf(
-            "mDNS 广播" to cap.mdns,
-            "开机自启" to cap.autostart,
+            getString(R.string.wiz_cap_mdns) to cap.mdns,
+            getString(R.string.wiz_cap_autostart) to cap.autostart,
             "Swap" to cap.swap,
-            "OOM 保护" to cap.oomProtect,
-            "一键解除子进程限制" to cap.phantomDisable
+            getString(R.string.wiz_cap_oom) to cap.oomProtect,
+            getString(R.string.wiz_cap_phantom) to cap.phantomDisable
         )
         val enabled = items.filter { it.second }.joinToString(" · ") { it.first }
         val disabled = items.filter { !it.second }.joinToString(" · ") { it.first }
         val sb = StringBuilder()
-        if (enabled.isNotEmpty()) sb.append("可用能力：").append(enabled)
+        if (enabled.isNotEmpty()) sb.append(getString(R.string.wiz_cap_enabled)).append(enabled)
         if (disabled.isNotEmpty()) {
             if (sb.isNotEmpty()) sb.append('\n')
-            sb.append("非 Root 自动降级：").append(disabled)
+            sb.append(getString(R.string.wiz_cap_disabled)).append(disabled)
         }
         tvCapsSummary.text = sb.toString()
         tvCapsSummary.visibility = if (sb.isNotEmpty()) View.VISIBLE else View.GONE
@@ -1305,9 +1318,9 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             val (badgeText, badgeBg, badgeFg) = when (chk.status) {
-                "pass" -> Triple("通过", R.drawable.bg_pill_ok, R.color.ok)
-                "fail" -> Triple("阻断", R.drawable.bg_pill_bad, R.color.warn)
-                else -> Triple("注意", R.drawable.bg_pill_caution, R.color.caution)
+                "pass" -> Triple(getString(R.string.wiz_chk_pass), R.drawable.bg_pill_ok, R.color.ok)
+                "fail" -> Triple(getString(R.string.wiz_chk_fail), R.drawable.bg_pill_bad, R.color.warn)
+                else -> Triple(getString(R.string.wiz_chk_warn), R.drawable.bg_pill_caution, R.color.caution)
             }
             top.addView(TextView(this).apply {
                 text = badgeText
@@ -1328,7 +1341,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             }
             if (chk.fixHint.isNotBlank()) {
                 row.addView(TextView(this).apply {
-                    text = "建议：${chk.fixHint}"
+                    text = getString(R.string.common_suggestion, chk.fixHint)
                     setTextColor(themeColor(if (chk.status == "fail") R.color.warn else R.color.caution))
                     setPadding(0, dp(3), 0, 0)
                     TypographyApplier.styleText(this, weight = 400, baseSp = 11.5f)
@@ -1339,8 +1352,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
         if (pf.existingInstall) {
             cardExistingPolicy.visibility = View.VISIBLE
-            tvExistingSummary.text =
-                "检测到已有 haos.img（实际占用约 ${pf.existingImageMb} MB），向导绝不会静默覆盖，请选择处理策略："
+            tvExistingSummary.text = getString(R.string.wiz_s2_existing_desc_mb, pf.existingImageMb)
         } else {
             cardExistingPolicy.visibility = View.GONE
         }
@@ -1360,12 +1372,14 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         val policy = selectedExistingPolicy()
         val canProceed = pf != null && (pf.ready || policy == "scripts_only")
         btnStep1Next.isEnabled = canProceed
-        btnStep1Next.text = when {
-            pf == null -> "请先完成环境体检"
-            policy == "scripts_only" -> "下一步：确认升级控制脚本"
-            !pf.ready -> "请先解决阻断项后再继续"
-            else -> "下一步：选择镜像与参数"
-        }
+        btnStep1Next.text = getString(
+            when {
+                pf == null -> R.string.wiz_s2_btn_need_check
+                policy == "scripts_only" -> R.string.wiz_s2_btn_next_scripts
+                !pf.ready -> R.string.wiz_s2_btn_blocked
+                else -> R.string.wiz_s2_btn_next
+            }
+        )
     }
 
     // ---------------- Step 2: Image & Params ----------------
@@ -1375,19 +1389,19 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         when (policy) {
             "takeover" -> {
                 cardStep2PolicyNotice.visibility = View.VISIBLE
-                tvStep2PolicyNotice.text = "已选择「接管现有环境」：将保留现有 haos.img，自动更新控制脚本、补齐依赖、校验配置并可启动 HAOS。"
+                tvStep2PolicyNotice.text = getString(R.string.wiz_s3_policy_adopt)
                 cardImageSource.visibility = View.GONE
                 cardStep2Params.visibility = View.VISIBLE
             }
             "scripts_only" -> {
                 cardStep2PolicyNotice.visibility = View.VISIBLE
-                tvStep2PolicyNotice.text = "已选择「仅升级脚本」：仅同步新版 haosctl、haosctl_install.py 与桥接脚本，不修改镜像和运行配置。"
+                tvStep2PolicyNotice.text = getString(R.string.wiz_s3_policy_scripts)
                 cardImageSource.visibility = View.GONE
                 cardStep2Params.visibility = View.GONE
             }
             "backup_reinstall" -> {
                 cardStep2PolicyNotice.visibility = View.VISIBLE
-                tvStep2PolicyNotice.text = "已选择「备份后重装」：旧 haos.img、efi_vars.img 与 app.config.json 将重命名备份为 .bak，再执行全新安装。"
+                tvStep2PolicyNotice.text = getString(R.string.wiz_s3_policy_reinstall)
                 cardImageSource.visibility = View.VISIBLE
                 cardStep2Params.visibility = View.VISIBLE
             }
@@ -1408,15 +1422,19 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
             rowWizSwap.alpha = 1f
             rowWizSwap.isEnabled = true
             rowWizSwap.isClickable = true
-            tvWizSwapValue.text = if (selectedSwapMb == 0) "0 MB（关闭）" else "$selectedSwapMb MB"
+            tvWizSwapValue.text = if (selectedSwapMb == 0) getString(R.string.wiz_s3_swap_zero) else "$selectedSwapMb MB"
         } else {
             rowWizSwap.alpha = 0.5f
             rowWizSwap.isEnabled = false
             rowWizSwap.isClickable = false
-            tvWizSwapValue.text = "非 Root 已禁用"
+            tvWizSwapValue.text = getString(R.string.set_swap_nonroot_disabled)
         }
-        val swapDesc = if (swapSupported) "Swap $selectedSwapMb MB" else "Swap 0 MB（非 Root 自动禁用）"
-        tvRecommendedSummary.text = "当前参数：虚拟机内存 $selectedMemMb MB · $swapDesc"
+        val swapDesc = if (swapSupported) {
+            getString(R.string.wiz_s3_swap_desc_root, selectedSwapMb)
+        } else {
+            getString(R.string.wiz_s3_swap_desc_nonroot)
+        }
+        tvRecommendedSummary.text = getString(R.string.wiz_s3_params_summary, selectedMemMb, swapDesc)
     }
 
     private fun toggleAdvParams() {
@@ -1441,7 +1459,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         val imageFile = if (needImage && isLocal) etImageFile.text.toString().trim().ifBlank { null } else null
 
         if (!resume && needImage && isLocal && imageFile == null) {
-            Toast.makeText(this, "请填写或选择本地 HAOS 镜像文件路径", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.wiz_s3_toast_need_file), Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -1451,27 +1469,27 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         if (!resume) {
             installLogOffset = -1L
             installLogBuf.setLength(0)
-            tvInstallLog.text = "正在部署控制脚本并启动后台安装任务…"
+            tvInstallLog.text = getString(R.string.wiz_s4_starting_log)
             lastBytesDone = 0L
             lastBytesAtMs = 0L
             currentSpeedBps = 0L
         }
 
         tvDeployError.visibility = View.GONE
-        tvDeployTitle.text = if (resume) "正在断点续跑部署…" else "正在同步控制脚本…"
-        tvDeployMsg.text = "S1 同步内置 Termux 控制脚本并校验 SHA-256…"
+        tvDeployTitle.text = getString(if (resume) R.string.wiz_s4_resuming else R.string.wiz_s4_syncing_scripts)
+        tvDeployMsg.text = getString(R.string.wiz_s4_s1_msg)
         pbDeployOverall.setProgressCompat(5, true)
         goToStep(STEP_DEPLOY)
 
         HaosService.start(this, false)
-        HaosService.updateInstallProgress(this, "正在部署 HAOS 环境…")
+        HaosService.updateInstallProgress(this, getString(R.string.service_notif_deploying))
 
         val appCtx = applicationContext
         Actions.compute({
             try {
                 val bs = HaosCtl.bootstrapTermux(appCtx)
                 if (!bs.ok) {
-                    return@compute RootShell.Result(bs.code, bs.out, "S1 部署控制脚本失败：${bs.text()}")
+                    return@compute RootShell.Result(bs.code, bs.out, getString(R.string.wiz_s4_s1_failed, bs.text()))
                 }
                 HaosCtl.installStart(
                     mirror = mirror,
@@ -1484,18 +1502,18 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                     noBoot = true
                 )
             } catch (e: Exception) {
-                RootShell.Result(-1, "", "参数或执行异常：${e.message}")
+                RootShell.Result(-1, "", getString(R.string.wiz_s4_param_err, e.message ?: ""))
             }
         }) { res ->
             if (isFinishing || isDestroyed) return@compute
             if (!res.ok) {
                 HaosService.updateInstallProgress(this, null)
-                tvDeployTitle.text = "启动部署失败"
-                tvDeployStateBadge.text = "失败"
+                tvDeployTitle.text = getString(R.string.wiz_s4_start_failed_title)
+                tvDeployStateBadge.text = getString(R.string.common_failed)
                 tvDeployStateBadge.background = themeDrawable(R.drawable.bg_pill_bad)
                 tvDeployStateBadge.setTextColor(themeColor(R.color.warn))
                 tvDeployError.visibility = View.VISIBLE
-                tvDeployError.text = "启动失败 rc=${res.code}\n${res.text()}"
+                tvDeployError.text = getString(R.string.wiz_s4_start_failed_err, res.code, res.text())
                 btnInstallCancel.visibility = View.GONE
                 btnStep3Back.visibility = View.VISIBLE
                 btnInstallResume.visibility = View.VISIBLE
@@ -1558,7 +1576,11 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         pbDeployOverall.setProgressCompat(overall, true)
 
         val activeStage = st.stages.firstOrNull { it.id == st.currentStage }
-        val activeTitle = if (st.currentStage.isNotBlank()) SetupWizardLogic.stageTitle(st.currentStage) else "部署进度"
+        val activeTitle = if (st.currentStage.isNotBlank()) {
+            SetupWizardLogic.stageTitle(st.currentStage)
+        } else {
+            getString(R.string.wiz_s4_progress_fallback)
+        }
 
         val bytesText = SetupWizardLogic.formatBytesProgress(st.bytesDone, st.bytesTotal, currentSpeedBps)
         if (bytesText.isNotEmpty()) {
@@ -1570,9 +1592,10 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
         when (st.state) {
             "running" -> {
-                tvDeployTitle.text = "$activeTitle（$overall%）"
-                tvDeployMsg.text = activeStage?.message?.ifBlank { "后台执行中，切后台不会中断…" } ?: "后台执行中…"
-                tvDeployStateBadge.text = "进行中"
+                tvDeployTitle.text = "$activeTitle ($overall%)"
+                tvDeployMsg.text = activeStage?.message?.ifBlank { getString(R.string.wiz_s4_running_bg) }
+                    ?: getString(R.string.wiz_s4_running_short)
+                tvDeployStateBadge.text = getString(R.string.common_in_progress)
                 tvDeployStateBadge.background = themeDrawable(R.drawable.bg_pill_info)
                 tvDeployStateBadge.setTextColor(themeColor(R.color.primary))
                 pbDeployOverall.setIndicatorColor(themeColor(R.color.primary))
@@ -1584,7 +1607,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 btnStep3Next.visibility = View.GONE
 
                 val notifText = buildString {
-                    append("部署中 · ").append(activeTitle).append(" (").append(overall).append("%)")
+                    append(getString(R.string.service_notif_deploy_progress, activeTitle, overall))
                     if (bytesText.isNotEmpty()) append(" · ").append(bytesText)
                 }
                 HaosService.updateInstallProgress(this, notifText)
@@ -1593,9 +1616,9 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 stopInstallPolling()
                 HaosService.updateInstallProgress(this, null)
                 UiPrefs.setSetupWizardSkipped(this, false)
-                tvDeployTitle.text = "部署全部完成（100%）"
-                tvDeployMsg.text = "Termux 依赖、控制脚本、镜像与配置已准备就绪。"
-                tvDeployStateBadge.text = "完成"
+                tvDeployTitle.text = getString(R.string.wiz_s4_done_title)
+                tvDeployMsg.text = getString(R.string.wiz_s4_done_msg)
+                tvDeployStateBadge.text = getString(R.string.common_done)
                 tvDeployStateBadge.background = themeDrawable(R.drawable.bg_pill_ok)
                 tvDeployStateBadge.setTextColor(themeColor(R.color.ok))
                 pbDeployOverall.setProgressCompat(100, true)
@@ -1607,23 +1630,27 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 btnInstallResume.visibility = View.GONE
                 btnStep3Next.visibility = View.VISIBLE
                 val policy = selectedExistingPolicy()
-                btnStep3Next.text = if (policy == "scripts_only" || !swAutoBoot.isChecked) {
-                    "完成并进入主界面"
-                } else {
-                    "下一步：首次启动守望"
-                }
+                btnStep3Next.text = getString(
+                    if (policy == "scripts_only" || !swAutoBoot.isChecked) {
+                        R.string.wiz_s4_btn_finish
+                    } else {
+                        R.string.wiz_s4_btn_watch_boot
+                    }
+                )
             }
             "failed", "cancelled" -> {
                 stopInstallPolling()
                 HaosService.updateInstallProgress(this, null)
                 val cancelled = st.state == "cancelled"
-                tvDeployTitle.text = if (cancelled) "部署已取消" else "部署中断：$activeTitle"
-                tvDeployMsg.text = if (cancelled) {
-                    "已安全清理临时文件，已下载的原始压缩包与已有镜像均已保留。"
+                tvDeployTitle.text = if (cancelled) {
+                    getString(R.string.wiz_s4_cancelled_title)
                 } else {
-                    "可修复网络或空间问题后点击「断点重试」，已完成的阶段会自动跳过。"
+                    getString(R.string.wiz_s4_interrupted_title, activeTitle)
                 }
-                tvDeployStateBadge.text = if (cancelled) "已取消" else "失败"
+                tvDeployMsg.text = getString(
+                    if (cancelled) R.string.wiz_s4_cancelled_msg else R.string.wiz_s4_retry_hint
+                )
+                tvDeployStateBadge.text = getString(if (cancelled) R.string.wiz_st_cancelled else R.string.common_failed)
                 tvDeployStateBadge.background = themeDrawable(if (cancelled) R.drawable.bg_pill_caution else R.drawable.bg_pill_bad)
                 tvDeployStateBadge.setTextColor(themeColor(if (cancelled) R.color.caution else R.color.warn))
                 pbDeployOverall.setIndicatorColor(themeColor(if (cancelled) R.color.caution else R.color.warn))
@@ -1707,8 +1734,11 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 installLogBuf.delete(0, installLogBuf.length - 80_000)
             }
         }
-        tvInstallLogSummary.text = if (installLogExpanded) "收起 · ${installLogBuf.length} 字符" else "展开 · ${installLogBuf.length} 字符"
-        val snapshot = installLogBuf.toString().ifBlank { "等待输出…" }
+        tvInstallLogSummary.text = getString(
+            if (installLogExpanded) R.string.wiz_s4_log_summary_collapse else R.string.wiz_s4_log_summary_expand,
+            installLogBuf.length
+        )
+        val snapshot = installLogBuf.toString().ifBlank { getString(R.string.wiz_s4_log_waiting) }
         val gen = ++installHighlightGen
         val pal = logPalette
         Actions.compute({ LogHighlight.build(snapshot, pal) }) { cs ->
@@ -1725,7 +1755,10 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
     private fun toggleInstallLog() {
         installLogExpanded = !installLogExpanded
-        tvInstallLogSummary.text = if (installLogExpanded) "收起 · ${installLogBuf.length} 字符" else "展开 · ${installLogBuf.length} 字符"
+        tvInstallLogSummary.text = getString(
+            if (installLogExpanded) R.string.wiz_s4_log_summary_collapse else R.string.wiz_s4_log_summary_expand,
+            installLogBuf.length
+        )
         animateCollapseView(
             target = frameInstallLog,
             chevron = ivInstallLogChevron,
@@ -1737,10 +1770,10 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
     private fun confirmCancelInstall() {
         alertDialogBuilder()
-            .setTitle("取消部署任务")
-            .setMessage("将安全停止后台安装任务并清理临时文件（不会删除已下载的原始压缩包或已有 haos.img）。确定取消？")
-            .setNegativeButton("继续部署", null)
-            .setPositiveButton("确定取消") { _, _ ->
+            .setTitle(getString(R.string.wiz_s4_cancel_dlg_title))
+            .setMessage(getString(R.string.wiz_s4_cancel_dlg_msg))
+            .setNegativeButton(getString(R.string.wiz_s4_cancel_dlg_keep), null)
+            .setPositiveButton(getString(R.string.wiz_s4_cancel_dlg_yes)) { _, _ ->
                 btnInstallCancel.isEnabled = false
                 Actions.compute({ HaosCtl.installCancel() }) {
                     if (isFinishing || isDestroyed) return@compute
@@ -1767,21 +1800,21 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
     private fun triggerBootStart() {
         btnBootStart.isEnabled = false
-        tvBootSummary.text = "正在执行 haosctl start 拉起 QEMU / HAOS…"
-        val started = Actions.run("启动 HAOS", { HaosCtl.start() }) { r ->
+        tvBootSummary.text = getString(R.string.wiz_s5_starting_cmd)
+        val started = Actions.run("haos-start", { HaosCtl.start() }) { r ->
             if (isFinishing || isDestroyed) return@run
             btnBootStart.isEnabled = true
             if (!r.ok) {
-                tvBootSummary.text = "启动失败 rc=${r.code}：${r.text().take(300)}"
+                tvBootSummary.text = getString(R.string.wiz_s5_start_failed, r.code, r.text().take(300))
                 btnBootStart.visibility = View.VISIBLE
             } else {
-                tvBootSummary.text = "QEMU 已拉起，正在监听串口启动里程碑…"
+                tvBootSummary.text = getString(R.string.wiz_s5_started_wait)
                 StatusStore.refresh()
             }
         }
         if (!started) {
             btnBootStart.isEnabled = true
-            tvBootSummary.text = "有其他操作正在执行，请稍候重试"
+            tvBootSummary.text = getString(R.string.common_busy_retry)
         }
     }
 
@@ -1810,57 +1843,63 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
 
         when {
             isReady -> {
-                tvBootTitle.text = "Home Assistant 已就绪"
+                tvBootTitle.text = getString(R.string.wiz_s5_ready_title)
                 tvBootTitle.setTextColor(themeColor(R.color.ok))
-                tvBootHttpBadge.text = if (http > 0) "HTTP $http" else "就绪"
+                tvBootHttpBadge.text = if (http > 0) "HTTP $http" else getString(R.string.common_ready)
                 tvBootHttpBadge.background = themeDrawable(R.drawable.bg_pill_ok)
                 tvBootHttpBadge.setTextColor(themeColor(R.color.ok))
                 val ip = st?.lanIp?.takeIf { it.isNotBlank() } ?: "127.0.0.1"
                 val port = st?.uiPort?.takeIf { it in 1..65535 } ?: 8123
-                tvBootSummary.text = "访问地址：http://$ip:$port/ · PID ${st?.qemuPid ?: 0}"
+                tvBootSummary.text = getString(R.string.wiz_s5_ready_summary, ip, port, st?.qemuPid ?: 0)
                 btnOpenHa.visibility = View.VISIBLE
                 btnBootStart.visibility = View.GONE
             }
             idx == -2 -> {
-                tvBootTitle.text = "进入 Rescue 恢复模式"
+                tvBootTitle.text = getString(R.string.wiz_s5_rescue_title)
                 tvBootTitle.setTextColor(themeColor(R.color.warn))
                 tvBootHttpBadge.text = "A_TRY ${st?.aTry ?: "?"}"
                 tvBootHttpBadge.background = themeDrawable(R.drawable.bg_pill_bad)
                 tvBootHttpBadge.setTextColor(themeColor(R.color.warn))
-                tvBootSummary.text = "检测到 HAOS 进入 rescue 模式；可点击下方按钮重启以自动重置 A_TRY=0。"
+                tvBootSummary.text = getString(R.string.wiz_s5_rescue_summary)
                 btnOpenHa.visibility = View.GONE
                 btnBootStart.visibility = View.VISIBLE
-                btnBootStart.text = "重启 HAOS（重置 A_TRY）"
+                btnBootStart.text = getString(R.string.wiz_s5_btn_restart_atry)
                 btnBootStart.setOnClickListener {
-                    Actions.run("重启 HAOS", { HaosCtl.restart(force = true) }) {
+                    Actions.run("haos-restart", { HaosCtl.restart(force = true) }) {
                         StatusStore.refresh()
                     }
                 }
             }
             idx == -1 -> {
-                tvBootTitle.text = "HAOS 未运行"
+                tvBootTitle.text = getString(R.string.wiz_s5_stopped_title)
                 tvBootTitle.setTextColor(themeColor(R.color.text_secondary))
-                tvBootHttpBadge.text = "已停止"
+                tvBootHttpBadge.text = getString(R.string.common_stopped)
                 tvBootHttpBadge.background = themeDrawable(R.drawable.bg_pill_idle)
                 tvBootHttpBadge.setTextColor(themeColor(R.color.text_secondary))
-                tvBootSummary.text = "点击下方按钮启动 HAOS，向导将持续跟踪首次启动里程碑。"
+                tvBootSummary.text = getString(R.string.wiz_s5_stopped_summary)
                 btnOpenHa.visibility = View.GONE
                 btnBootStart.visibility = View.VISIBLE
-                btnBootStart.text = "启动 HAOS"
+                btnBootStart.text = getString(R.string.wiz_s5_btn_start)
                 btnBootStart.setOnClickListener { triggerBootStart() }
             }
             else -> {
                 val curM = SetupWizardLogic.BOOT_MILESTONES.getOrNull(idx)
-                tvBootTitle.text = curM?.title ?: "正在启动 HAOS"
+                tvBootTitle.text = curM?.title ?: getString(R.string.wiz_s5_title)
                 tvBootTitle.setTextColor(themeColor(R.color.primary))
-                tvBootHttpBadge.text = "启动中"
+                tvBootHttpBadge.text = getString(R.string.phase_booting)
                 tvBootHttpBadge.background = themeDrawable(R.drawable.bg_pill_info)
                 tvBootHttpBadge.setTextColor(themeColor(R.color.primary))
                 val up = st?.let {
                     val sec = if (it.guestUptimeSec > 0) it.guestUptimeSec else it.elapsedSec
-                    if (sec > 0) "已运行 ${StatusPhase.fmt(sec)}" else "刚启动"
-                } ?: "同步中"
-                tvBootSummary.text = "PID ${st?.qemuPid ?: 0} · $up · 启动轮次 ${st?.rounds ?: 0} · 重启 ${st?.reboots ?: 0} 次"
+                    if (sec > 0) getString(R.string.wiz_s5_uptime_running, StatusPhase.fmt(sec)) else getString(R.string.wiz_s5_uptime_just)
+                } ?: getString(R.string.common_syncing)
+                tvBootSummary.text = getString(
+                    R.string.wiz_s5_booting_summary,
+                    st?.qemuPid ?: 0,
+                    up,
+                    st?.rounds ?: 0,
+                    st?.reboots ?: 0
+                )
                 btnOpenHa.visibility = View.GONE
                 btnBootStart.visibility = View.GONE
             }
@@ -1889,9 +1928,9 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             val (badge, bgRes, fgRes) = when {
-                isReady || (idx > i && idx >= 0) -> Triple("已完成", R.drawable.bg_pill_ok, R.color.ok)
-                idx == i -> Triple("进行中", R.drawable.bg_pill_info, R.color.primary)
-                else -> Triple("等待中", R.drawable.bg_pill_idle, R.color.text_secondary)
+                isReady || (idx > i && idx >= 0) -> Triple(getString(R.string.wiz_m_done), R.drawable.bg_pill_ok, R.color.ok)
+                idx == i -> Triple(getString(R.string.wiz_m_active), R.drawable.bg_pill_info, R.color.primary)
+                else -> Triple(getString(R.string.wiz_m_pending), R.drawable.bg_pill_idle, R.color.text_secondary)
             }
             top.addView(TextView(this).apply {
                 text = badge
@@ -2009,7 +2048,7 @@ class SetupWizardActivity : BaseActivity(), StatusStore.Listener {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (e: Exception) {
-            Toast.makeText(this, "无法打开浏览器：${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.common_open_browser_failed, e.message ?: ""), Toast.LENGTH_SHORT).show()
         }
     }
 

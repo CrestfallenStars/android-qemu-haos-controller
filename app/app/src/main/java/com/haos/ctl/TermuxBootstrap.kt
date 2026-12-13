@@ -60,15 +60,34 @@ object TermuxBootstrap {
         val specs = try {
             loadManifest(ctx)
         } catch (e: Exception) {
-            return RootShell.Result(-1, "", "无法读取内置 assets/termux/manifest.json: ${e.message}")
+            return RootShell.Result(
+                -1,
+                "",
+                HaosApp.str(
+                    R.string.bs_manifest_read_err,
+                    "Unable to read bundled assets/termux/manifest.json: %1\$s",
+                    e.message.orEmpty()
+                )
+            )
         }
         if (specs.isEmpty()) {
-            return RootShell.Result(-1, "", "assets/termux/manifest.json 为空")
+            return RootShell.Result(
+                -1,
+                "",
+                HaosApp.str(R.string.bs_manifest_empty, "assets/termux/manifest.json is empty")
+            )
         }
         return when (RootShell.activeMode()) {
             TransportMode.ROOT -> deployViaRoot(ctx, specs)
             TransportMode.TERMUX_NON_ROOT -> deployViaNonRoot(ctx, specs)
-            TransportMode.UNAVAILABLE -> RootShell.Result(-1, "", "未选择或未授权可用的运行模式，请先在向导中完成模式授权")
+            TransportMode.UNAVAILABLE -> RootShell.Result(
+                -1,
+                "",
+                HaosApp.str(
+                    R.string.bs_no_mode,
+                    "No authorized launch mode selected. Complete mode setup in the wizard first."
+                )
+            )
         }
     }
 
@@ -102,7 +121,16 @@ object TermuxBootstrap {
             val cmd = "cat > '$tmp' && echo '${spec.sha256}  $tmp' | sha256sum -c - >/dev/null 2>&1 && chmod ${spec.mode} '$tmp' && mv -f '$tmp' '$dst' || { rm -f '$tmp'; exit 1; }"
             val res = RootShell.raw(cmd, stdin = content, timeoutSec = 20)
             if (!res.ok) {
-                return RootShell.Result(res.code, res.out, "部署 ${spec.name} 失败: ${res.err}")
+                return RootShell.Result(
+                    res.code,
+                    res.out,
+                    HaosApp.str(
+                        R.string.bs_deploy_file_err,
+                        "Failed to deploy %1\$s: %2\$s",
+                        spec.name,
+                        res.err
+                    )
+                )
             }
             updated.add(spec.name)
         }
@@ -122,7 +150,14 @@ object TermuxBootstrap {
     private fun deployViaNonRoot(ctx: Context, specs: List<AssetSpec>): RootShell.Result {
         val nr = RootShell.nonRoot() ?: TermuxNonRootTransport(ctx.applicationContext)
         if (!nr.isAvailable()) {
-            return RootShell.Result(-1, "", "Termux 未安装或未授予 com.termux.permission.RUN_COMMAND 权限")
+            return RootShell.Result(
+                -1,
+                "",
+                HaosApp.str(
+                    R.string.bs_termux_unready,
+                    "Termux is not installed or RUN_COMMAND permission is missing"
+                )
+            )
         }
 
         val token = ByteArray(32).also { SecureRandom().nextBytes(it) }

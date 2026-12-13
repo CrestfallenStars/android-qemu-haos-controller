@@ -5,24 +5,48 @@ object StatusPhase {
 
     enum class Tone { OK, INFO, WARN, IDLE }
 
+    enum class Kind { SYNCING, CONN_ERROR, STOPPED, RUNNING, BOOTING, UI_UNRESPONSIVE, ERROR }
+
     data class View(
         val label: String,
         val tone: Tone,
         val uptime: String,
-        val hint: String
+        val hint: String,
+        val kind: Kind = Kind.SYNCING
     )
 
     fun of(st: Status?, error: String? = null, uiFailStreak: Int = 0): View {
         if (st == null) {
             return if (error == null) {
-                View("同步中", Tone.IDLE, "", "正在读取 QEMU 状态…")
+                View(
+                    label = HaosApp.str(R.string.phase_syncing, "Syncing"),
+                    tone = Tone.IDLE,
+                    uptime = "",
+                    hint = HaosApp.str(R.string.phase_syncing_hint, "Reading QEMU status…"),
+                    kind = Kind.SYNCING
+                )
             } else {
-                View("连接异常", Tone.WARN, "", error)
+                View(
+                    label = HaosApp.str(R.string.phase_conn_error, "Connection error"),
+                    tone = Tone.WARN,
+                    uptime = "",
+                    hint = error,
+                    kind = Kind.CONN_ERROR
+                )
             }
         }
         if (!st.qemuRunning) {
-            val hint = error ?: "QEMU 未运行，点击下方「启动」拉起 HAOS"
-            return View("已停止", if (error != null) Tone.WARN else Tone.IDLE, "", hint)
+            val hint = error ?: HaosApp.str(
+                R.string.phase_stopped_hint,
+                "QEMU is not running. Tap Start below to launch HAOS."
+            )
+            return View(
+                label = HaosApp.str(R.string.phase_stopped, "Stopped"),
+                tone = if (error != null) Tone.WARN else Tone.IDLE,
+                uptime = "",
+                hint = hint,
+                kind = Kind.STOPPED
+            )
         }
 
         // Prefer guest kernel uptime when available (> 0); fall back to QEMU elapsed_sec if log scrolled past kernel timestamps (-1)
@@ -39,31 +63,77 @@ object StatusPhase {
 
         val base = when {
             st.uiHttp in 200..399 ->
-                View("运行中", Tone.OK, up, "")
+                View(
+                    label = HaosApp.str(R.string.phase_running, "Running"),
+                    tone = Tone.OK,
+                    uptime = up,
+                    hint = "",
+                    kind = Kind.RUNNING
+                )
             st.uiHttp == 0 && inBootWindow ->
-                View("启动中", Tone.INFO, up, "HAOS 已启动，等待 HA 网页就绪（TCG 模拟通常需要 10–20 分钟）")
+                View(
+                    label = HaosApp.str(R.string.phase_booting, "Starting"),
+                    tone = Tone.INFO,
+                    uptime = up,
+                    hint = HaosApp.str(
+                        R.string.phase_booting_hint,
+                        "HAOS has started. Waiting for Home Assistant web UI (typically 10–20 min under TCG emulation)."
+                    ),
+                    kind = Kind.BOOTING
+                )
             st.uiHttp == 0 && uiFailStreak < 3 ->
-                View("运行中", Tone.OK, up, "HA 网页响应超时，正在重试（单次超时不代表故障）")
+                View(
+                    label = HaosApp.str(R.string.phase_running, "Running"),
+                    tone = Tone.OK,
+                    uptime = up,
+                    hint = HaosApp.str(
+                        R.string.phase_ui_timeout_hint,
+                        "HA web check timed out, retrying (a single timeout does not indicate a failure)."
+                    ),
+                    kind = Kind.RUNNING
+                )
             st.uiHttp == 0 ->
-                View("UI 无响应", Tone.WARN, up, "HAOS 进程在运行，但网页连续多次检查无响应")
+                View(
+                    label = HaosApp.str(R.string.phase_ui_unresponsive, "UI unresponsive"),
+                    tone = Tone.WARN,
+                    uptime = up,
+                    hint = HaosApp.str(
+                        R.string.phase_ui_unresponsive_hint,
+                        "QEMU is running, but the web UI failed consecutive health checks."
+                    ),
+                    kind = Kind.UI_UNRESPONSIVE
+                )
             else ->
-                View("异常", Tone.WARN, up, "Home Assistant 管理网页返回错误码 ${st.uiHttp}，服务暂不可用，请到「日志」页查看原因")
+                View(
+                    label = HaosApp.str(R.string.phase_error, "Error"),
+                    tone = Tone.WARN,
+                    uptime = up,
+                    hint = HaosApp.str(
+                        R.string.phase_http_error_hint,
+                        "Home Assistant web UI returned HTTP %1\$d and is temporarily unavailable. Check the Logs tab for details.",
+                        st.uiHttp
+                    ),
+                    kind = Kind.ERROR
+                )
         }
 
         return if (error != null) {
-            base.copy(tone = Tone.WARN, hint = "$error（以下为上次缓存状态）")
+            base.copy(
+                tone = Tone.WARN,
+                hint = HaosApp.str(R.string.phase_cached_suffix, "%1\$s (showing last cached state)", error)
+            )
         } else {
             base
         }
     }
 
     fun fmt(sec: Long): String {
-        if (sec < 60) return "${sec} 秒"
+        if (sec < 60) return HaosApp.str(R.string.fmt_sec, "%1\$ds", sec)
         val m = sec / 60
-        if (m < 60) return "${m} 分钟"
+        if (m < 60) return HaosApp.str(R.string.fmt_min, "%1\$dm", m)
         val h = m / 60
-        if (h < 24) return "${h} 小时 ${m % 60} 分"
+        if (h < 24) return HaosApp.str(R.string.fmt_hour_min, "%1\$dh %2\$dm", h, m % 60)
         val d = h / 24
-        return "${d} 天 ${h % 24} 小时"
+        return HaosApp.str(R.string.fmt_day_hour, "%1\$dd %2\$dh", d, h % 24)
     }
 }

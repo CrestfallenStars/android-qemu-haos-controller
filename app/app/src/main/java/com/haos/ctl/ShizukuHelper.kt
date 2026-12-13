@@ -70,10 +70,22 @@ object ShizukuHelper {
         val state = probeState(ctx)
         if (state != State.READY) {
             val reason = when (state) {
-                State.UNSUPPORTED_OS -> "Shizuku 增强仅支持 Android 11+ 原生无线调试设备"
-                State.NOT_INSTALLED -> "未安装 Shizuku"
-                State.NOT_RUNNING -> "Shizuku 服务未启动（请先在 Shizuku 中通过无线调试启动）"
-                State.NEED_PERMISSION -> "尚未授予本应用 Shizuku 权限"
+                State.UNSUPPORTED_OS -> HaosApp.str(
+                    R.string.shizuku_err_os,
+                    "Shizuku helper requires Android 11+ with native Wireless Debugging"
+                )
+                State.NOT_INSTALLED -> HaosApp.str(
+                    R.string.shizuku_err_not_inst,
+                    "Shizuku is not installed"
+                )
+                State.NOT_RUNNING -> HaosApp.str(
+                    R.string.shizuku_err_not_running,
+                    "Shizuku service is not running (start it via Wireless Debugging inside Shizuku)"
+                )
+                State.NEED_PERMISSION -> HaosApp.str(
+                    R.string.shizuku_err_need_perm,
+                    "Shizuku permission has not been granted to this app"
+                )
                 State.READY -> ""
             }
             return RootShell.Result(-1, "", reason)
@@ -106,15 +118,27 @@ object ShizukuHelper {
             return try {
                 Shizuku.bindUserService(args, conn)
                 if (!latch.await(8, TimeUnit.SECONDS)) {
-                    return RootShell.Result(-1, "", "连接 Shizuku UserService 超时")
+                    return RootShell.Result(
+                        -1,
+                        "",
+                        HaosApp.str(R.string.shizuku_err_timeout, "Timed out connecting to Shizuku UserService")
+                    )
                 }
-                val svc = binderBox[0] ?: return RootShell.Result(-1, "", "无法建立 Shizuku Binder 连接")
+                val svc = binderBox[0] ?: return RootShell.Result(
+                    -1,
+                    "",
+                    HaosApp.str(R.string.shizuku_err_binder, "Failed to establish Shizuku Binder connection")
+                )
                 val outArr = arrayOfNulls<String>(1)
                 val rc = svc.execAction(action, ctx.packageName, outArr)
                 val text = outArr[0].orEmpty()
                 if (rc == 0) RootShell.Result(0, text, "") else RootShell.Result(rc, "", text)
             } catch (e: Exception) {
-                RootShell.Result(-1, "", "Shizuku 执行异常：${e.message}")
+                RootShell.Result(
+                    -1,
+                    "",
+                    HaosApp.str(R.string.shizuku_err_exec, "Shizuku execution error: %1\$s", e.message.orEmpty())
+                )
             } finally {
                 runCatching { Shizuku.unbindUserService(args, conn, true) }
             }
@@ -141,18 +165,42 @@ object ShizukuHelper {
         val parts = mutableListOf<String>()
         var anyOk = false
 
+        val doneLabel = HaosApp.str(R.string.common_done, "Done")
         val rGrant = autoGrantPermissions(ctx)
         if (rGrant.ok) anyOk = true
-        parts.add("【自动授权】\n${rGrant.text().ifBlank { "完成" }}")
+        parts.add(
+            HaosApp.str(
+                R.string.shizuku_sec_grant,
+                "[Auto Permissions]\n%1\$s",
+                rGrant.text().ifBlank { doneLabel }
+            )
+        )
 
         val rKeep = optimizeKeepAlive(ctx)
         if (rKeep.ok) anyOk = true
-        parts.add("【双应用省电白名单与活跃保活】\n${rKeep.text().ifBlank { "完成" }}")
+        parts.add(
+            HaosApp.str(
+                R.string.shizuku_sec_keepalive,
+                "[Dual Battery Whitelist & Active Bucket]\n%1\$s",
+                rKeep.text().ifBlank { doneLabel }
+            )
+        )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val rPh = disablePhantomKiller(ctx)
             if (rPh.ok) anyOk = true
-            parts.add("【Android 12+ 幽灵进程限制】\n${if (rPh.ok) "✓ 已解除（${rPh.out}）" else "△ ${rPh.text()}"}")
+            val detail = if (rPh.ok) {
+                "✓ " + HaosApp.str(R.string.shizuku_phantom_ok, "Disabled (%1\$s)", rPh.out)
+            } else {
+                "△ " + HaosApp.str(R.string.shizuku_phantom_warn, "Notice: %1\$s", rPh.text())
+            }
+            parts.add(
+                HaosApp.str(
+                    R.string.shizuku_sec_phantom,
+                    "[Android 12+ Phantom Process Limit]\n%1\$s",
+                    detail
+                )
+            )
         }
 
         val combined = parts.joinToString("\n\n")

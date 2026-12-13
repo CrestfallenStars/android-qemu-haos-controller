@@ -17,6 +17,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import org.json.JSONObject
+import java.util.Locale
 
 /** Advanced diagnostic and maintenance tools. */
 class AdvancedActivity : BaseActivity() {
@@ -43,20 +44,22 @@ class AdvancedActivity : BaseActivity() {
     private var diagRunning = false
     private var diagRaw = ""
 
-    private val commands = listOf(
-        Cmd("info usernet — 查看端口转发", "info usernet"),
-        Cmd("info status — QEMU 运行状态", "info status"),
-        Cmd("info cpus — vCPU 状态", "info cpus"),
-        Cmd("system_reset — 强制复位（危险）", "system_reset"),
-        Cmd("stop — 暂停虚拟机（危险）", "stop"),
-        Cmd("quit — 退出 QEMU（危险）", "quit"),
-        Cmd("hostfwd_add — 添加端口转发", "hostfwd_add "),
-        Cmd("hostfwd_remove — 删除端口转发（危险）", "hostfwd_remove ")
-    )
+    private lateinit var commands: List<Cmd>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_advanced)
+
+        commands = listOf(
+            Cmd(getString(R.string.adv_cmd_usernet), "info usernet"),
+            Cmd(getString(R.string.adv_cmd_status), "info status"),
+            Cmd(getString(R.string.adv_cmd_cpus), "info cpus"),
+            Cmd(getString(R.string.adv_cmd_reset), "system_reset"),
+            Cmd(getString(R.string.adv_cmd_stop), "stop"),
+            Cmd(getString(R.string.adv_cmd_quit), "quit"),
+            Cmd(getString(R.string.adv_cmd_fwd_add), "hostfwd_add "),
+            Cmd(getString(R.string.adv_cmd_fwd_rm), "hostfwd_remove ")
+        )
 
         tvDoctorResult = findViewById(R.id.tvDoctorResult)
         tvBatteryResult = findViewById(R.id.tvBatteryResult)
@@ -91,7 +94,7 @@ class AdvancedActivity : BaseActivity() {
         btnDiagDetail.setOnClickListener {
             val show = tvDiagReport.visibility != View.VISIBLE
             tvDiagReport.visibility = if (show) View.VISIBLE else View.GONE
-            btnDiagDetail.text = if (show) "隐藏详细数据" else "显示详细数据"
+            btnDiagDetail.text = getString(if (show) R.string.adv_btn_diag_hide else R.string.adv_btn_diag_show)
         }
         loadServicesTable()
         loadDiskInfo()
@@ -99,7 +102,7 @@ class AdvancedActivity : BaseActivity() {
         updateShizukuKeepAliveButton()
 
         val sp = findViewById<Spinner>(R.id.spCommonCmd)
-        val labels = mutableListOf("选择常用命令…")
+        val labels = mutableListOf(getString(R.string.adv_monitor_pick))
         labels.addAll(commands.map { it.label })
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
@@ -118,10 +121,10 @@ class AdvancedActivity : BaseActivity() {
 
     private fun doctor() {
         tvDoctorResult.visibility = View.VISIBLE
-        tvDoctorResult.text = "自检中…"
-        Actions.read("环境自检", { HaosCtl.doctor() }) { r ->
+        tvDoctorResult.text = getString(R.string.adv_doctor_running)
+        Actions.read("doctor", { HaosCtl.doctor() }) { r ->
             if (isFinishing || isDestroyed) return@read
-            tvDoctorResult.text = if (r.ok) r.out else "自检失败 rc=${r.code}\n" + r.text()
+            tvDoctorResult.text = if (r.ok) r.out else getString(R.string.adv_doctor_failed, r.code, r.text())
         }
     }
 
@@ -130,7 +133,7 @@ class AdvancedActivity : BaseActivity() {
         try {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
             if (pm.isIgnoringBatteryOptimizations(packageName)) {
-                tvBatteryResult.text = "已在电池优化白名单中。"
+                tvBatteryResult.text = getString(R.string.adv_battery_already)
                 return
             }
             startActivity(
@@ -139,9 +142,9 @@ class AdvancedActivity : BaseActivity() {
                     Uri.parse("package:$packageName")
                 )
             )
-            tvBatteryResult.text = "已打开系统授权页面，请在弹窗中允许。"
+            tvBatteryResult.text = getString(R.string.adv_battery_opened)
         } catch (e: Exception) {
-            tvBatteryResult.text = "无法请求白名单：${e.message}"
+            tvBatteryResult.text = getString(R.string.adv_battery_failed, e.message ?: "")
         }
     }
 
@@ -155,7 +158,7 @@ class AdvancedActivity : BaseActivity() {
         if (st == ShizukuHelper.State.READY) {
             btnShizukuKeepAlive.visibility = View.VISIBLE
             btnShizukuKeepAlive.isEnabled = true
-            btnShizukuKeepAlive.text = "通过 Shizuku 一键双白名单（本应用 + Termux）与活跃保活"
+            btnShizukuKeepAlive.text = getString(R.string.adv_btn_shizuku_keepalive_full)
         } else {
             btnShizukuKeepAlive.visibility = View.GONE
         }
@@ -164,28 +167,30 @@ class AdvancedActivity : BaseActivity() {
     private fun runShizukuKeepAlive() {
         btnShizukuKeepAlive.isEnabled = false
         tvShizukuKeepAliveResult.visibility = View.VISIBLE
-        tvShizukuKeepAliveResult.text = "正在通过 Shizuku 执行双白名单与活跃保活…"
+        tvShizukuKeepAliveResult.text = getString(R.string.adv_shizuku_keepalive_running)
         val appCtx = applicationContext
         Actions.compute({
             ShizukuHelper.optimizeKeepAlive(appCtx)
         }) { r ->
             if (isFinishing || isDestroyed) return@compute
             btnShizukuKeepAlive.isEnabled = true
-            tvShizukuKeepAliveResult.text = r.text().ifBlank { if (r.ok) "已完成" else "执行失败 rc=${r.code}" }
+            tvShizukuKeepAliveResult.text = r.text().ifBlank {
+                if (r.ok) getString(R.string.common_done) else getString(R.string.adv_shizuku_exec_failed, r.code)
+            }
         }
     }
 
     private fun loadPhantomStatus() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            tvPhantomStatus.text = "当前为 Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}），不受 Android 12+ 幽灵进程限制影响。"
+            tvPhantomStatus.text = getString(R.string.adv_phantom_not_affected, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
             tvPhantomStatus.setTextColor(color(R.color.ok))
             btnPhantomDisable.visibility = View.GONE
             return
         }
-        tvPhantomStatus.text = "正在检测 Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）子进程限制…"
+        tvPhantomStatus.text = getString(R.string.adv_phantom_checking, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
         val useShizuku = RootShell.activeMode() != TransportMode.ROOT && ShizukuHelper.isReady(this)
         val appCtx = applicationContext
-        Actions.read("检测幽灵进程限制", {
+        Actions.read("phantom-status", {
             if (useShizuku) ShizukuHelper.phantomStatusJson(appCtx) else HaosCtl.phantomStatus()
         }) { r ->
             if (isFinishing || isDestroyed) return@read
@@ -193,16 +198,16 @@ class AdvancedActivity : BaseActivity() {
                 val nonRoot = RootShell.activeMode() != TransportMode.ROOT
                 if (nonRoot) {
                     val hint = if (Build.VERSION.SDK_INT >= 34) {
-                        "当前为非 Root 模式：可在「环境安装与修复」中授权 Shizuku 一键解除，或前往「系统设置 → 开发者选项 → 停用子进程限制」手动开启。"
+                        getString(R.string.adv_phantom_nonroot_13)
                     } else {
-                        "当前为非 Root 模式（Android ${Build.VERSION.RELEASE}）：可在「环境安装与修复」中授权 Shizuku（无线调试）一键解除，或通过电脑 ADB 执行一次解除限制。"
+                        getString(R.string.adv_phantom_nonroot_12, Build.VERSION.RELEASE)
                     }
                     tvPhantomStatus.text = hint
                     tvPhantomStatus.setTextColor(color(R.color.caution))
                     btnPhantomDisable.isEnabled = false
-                    btnPhantomDisable.text = "一键解除需 Root 或 Shizuku（Android 11+）"
+                    btnPhantomDisable.text = getString(R.string.adv_btn_phantom_need_priv)
                 } else {
-                    tvPhantomStatus.text = "检测失败 rc=${r.code}（请确认已授予 root 权限）"
+                    tvPhantomStatus.text = getString(R.string.adv_phantom_check_failed, r.code)
                     tvPhantomStatus.setTextColor(color(R.color.caution))
                 }
                 return@read
@@ -211,26 +216,30 @@ class AdvancedActivity : BaseActivity() {
             val disabled = obj?.optBoolean("disabled", false) ?: false
             val known = obj?.optBoolean("known", true) ?: true
             if (disabled) {
-                val via = if (useShizuku) "（Shizuku 校验）" else ""
-                tvPhantomStatus.text = "已解除限制$via（Android ${Build.VERSION.RELEASE}，QEMU 后台子进程不会被系统强杀）。"
+                val via = if (useShizuku) getString(R.string.adv_phantom_via_shizuku) else ""
+                tvPhantomStatus.text = getString(R.string.adv_phantom_disabled, via, Build.VERSION.RELEASE)
                 tvPhantomStatus.setTextColor(color(R.color.ok))
                 btnPhantomDisable.isEnabled = true
-                btnPhantomDisable.text = if (useShizuku) "通过 Shizuku 重新应用解除限制" else "重新应用解除限制"
+                btnPhantomDisable.text = getString(
+                    if (useShizuku) R.string.adv_btn_phantom_reapply_shizuku else R.string.adv_btn_phantom_reapply
+                )
             } else if (!known) {
                 val hint = if (Build.VERSION.SDK_INT >= 34) {
-                    "当前为非 Root 模式：可在「环境安装与修复」中授权 Shizuku 一键解除，或前往「系统设置 → 开发者选项 → 停用子进程限制」手动开启。"
+                    getString(R.string.adv_phantom_nonroot_13)
                 } else {
-                    "当前为非 Root 模式（Android ${Build.VERSION.RELEASE}）：可在「环境安装与修复」中授权 Shizuku（无线调试）一键解除，或通过电脑 ADB 执行一次解除限制。"
+                    getString(R.string.adv_phantom_nonroot_12, Build.VERSION.RELEASE)
                 }
                 tvPhantomStatus.text = hint
                 tvPhantomStatus.setTextColor(color(R.color.caution))
                 btnPhantomDisable.isEnabled = false
-                btnPhantomDisable.text = "一键解除需 Root 或 Shizuku（Android 11+）"
+                btnPhantomDisable.text = getString(R.string.adv_btn_phantom_need_priv)
             } else {
-                tvPhantomStatus.text = "未解除限制：Android 12+ 可能会强杀 Termux 内的 QEMU 进程，建议点击下方按钮一键解除。"
+                tvPhantomStatus.text = getString(R.string.adv_phantom_enabled)
                 tvPhantomStatus.setTextColor(color(R.color.warn))
                 btnPhantomDisable.isEnabled = true
-                btnPhantomDisable.text = if (useShizuku) "通过 Shizuku 一键解除子进程限制" else "一键解除子进程限制（Android 12+）"
+                btnPhantomDisable.text = getString(
+                    if (useShizuku) R.string.adv_btn_phantom_shizuku else R.string.adv_btn_phantom
+                )
             }
         }
     }
@@ -238,9 +247,11 @@ class AdvancedActivity : BaseActivity() {
     private fun disablePhantomKiller() {
         btnPhantomDisable.isEnabled = false
         val useShizuku = RootShell.activeMode() != TransportMode.ROOT && ShizukuHelper.isReady(this)
-        tvPhantomStatus.text = if (useShizuku) "正在通过 Shizuku 写入系统配置…" else "正在写入系统配置…"
+        tvPhantomStatus.text = getString(
+            if (useShizuku) R.string.adv_phantom_writing_shizuku else R.string.adv_phantom_writing
+        )
         val appCtx = applicationContext
-        val started = Actions.run("解除幽灵进程限制", {
+        val started = Actions.run("phantom-disable", {
             if (useShizuku) ShizukuHelper.disablePhantomKiller(appCtx) else HaosCtl.phantomDisable()
         }) { r ->
             if (isFinishing || isDestroyed) return@run
@@ -248,13 +259,13 @@ class AdvancedActivity : BaseActivity() {
             if (r.ok) {
                 loadPhantomStatus()
             } else {
-                tvPhantomStatus.text = "执行失败 rc=${r.code}\n" + r.text()
+                tvPhantomStatus.text = getString(R.string.adv_shizuku_exec_failed, r.code) + "\n" + r.text()
                 tvPhantomStatus.setTextColor(color(R.color.warn))
             }
         }
         if (!started) {
             btnPhantomDisable.isEnabled = true
-            tvPhantomStatus.text = "有操作正在执行，请稍候"
+            tvPhantomStatus.text = getString(R.string.common_busy_wait)
         }
     }
 
@@ -262,7 +273,7 @@ class AdvancedActivity : BaseActivity() {
         val cmd = etCmd.text.toString().trim()
         if (cmd.isEmpty()) {
             tvMonitorResult.visibility = View.VISIBLE
-            tvMonitorResult.text = "请输入命令，或从上方选择一个常用命令。"
+            tvMonitorResult.text = getString(R.string.adv_monitor_empty)
             return
         }
         val verb = cmd.substringBefore(' ')
@@ -273,10 +284,10 @@ class AdvancedActivity : BaseActivity() {
             return
         }
         alertDialogBuilder()
-            .setTitle("确认执行危险命令")
-            .setMessage("$cmd\n\n这会影响正在运行的 QEMU / HA。确定继续？")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("确定") { _, _ ->
+            .setTitle(getString(R.string.adv_monitor_danger_title))
+            .setMessage(getString(R.string.adv_monitor_danger_msg, cmd))
+            .setNegativeButton(getString(R.string.common_cancel), null)
+            .setPositiveButton(getString(R.string.common_confirm)) { _, _ ->
                 val token = if (verb == "hostfwd_remove") HaosCtl.TOKEN_REMOVE_PORT else HaosCtl.TOKEN_STOP_QEMU
                 runMonitor(cmd, token)
             }
@@ -285,12 +296,12 @@ class AdvancedActivity : BaseActivity() {
 
     private fun runMonitor(cmd: String, token: String?) {
         tvMonitorResult.visibility = View.VISIBLE
-        tvMonitorResult.text = "执行中…"
+        tvMonitorResult.text = getString(R.string.adv_monitor_running)
         val started = Actions.run("monitor", { HaosCtl.monitor(cmd, token) }) { r ->
             if (isFinishing || isDestroyed) return@run
             tvMonitorResult.text = (if (r.ok) "" else "rc=${r.code}\n") + cleanMonitor(r.text())
         }
-        if (!started) tvMonitorResult.text = "有操作正在执行，请稍候"
+        if (!started) tvMonitorResult.text = getString(R.string.common_busy_wait)
     }
 
     // ---------------- Network Diagnostics ----------------
@@ -308,7 +319,7 @@ class AdvancedActivity : BaseActivity() {
                 val text = r.text()
                 if (!r.ok) {
                     tvDiagSummary.visibility = View.VISIBLE
-                    tvDiagSummary.text = "诊断失败 rc=${r.code}"
+                    tvDiagSummary.text = getString(R.string.adv_diag_failed, r.code)
                     tvDiagSummary.setTextColor(color(R.color.warn))
                     tvDiagReport.text = text
                     tvDiagReport.visibility = View.VISIBLE
@@ -321,22 +332,24 @@ class AdvancedActivity : BaseActivity() {
 
         if (deep) {
             // Deep diagnostics uses guest serial console: run exclusively via Actions.run
-            val started = Actions.run("深入网络诊断", { HaosCtl.diagNetwork(true) }, onFinish)
+            val started = Actions.run("diag-network-deep", { HaosCtl.diagNetwork(true) }, onFinish)
             if (!started) {
                 tvDiagSummary.visibility = View.VISIBLE
-                tvDiagSummary.text = "有操作正在执行，请稍候"
+                tvDiagSummary.text = getString(R.string.common_busy_wait)
                 tvDiagSummary.setTextColor(color(R.color.caution))
                 return
             }
         } else {
-            Actions.read("快速网络诊断", { HaosCtl.diagNetwork(false) }, onFinish)
+            Actions.read("diag-network-quick", { HaosCtl.diagNetwork(false) }, onFinish)
         }
 
         diagRunning = true
         quickBtn.isEnabled = false
         deepBtn.isEnabled = false
         tvDiagSummary.visibility = View.VISIBLE
-        tvDiagSummary.text = if (deep) "深入诊断中（读取 guest 配置，约 30–120 秒）…" else "快速诊断中（只读）…"
+        tvDiagSummary.text = getString(
+            if (deep) R.string.adv_diag_running_deep else R.string.adv_diag_running_quick
+        )
         tvDiagSummary.setTextColor(color(R.color.text_secondary))
         llDiagFindings.removeAllViews()
         diagRaw = ""
@@ -346,7 +359,7 @@ class AdvancedActivity : BaseActivity() {
     }
 
     private fun renderDiagnosis(text: String) {
-        var summary = "诊断完成"
+        var summary = getString(R.string.adv_diag_done)
         val findings = mutableListOf<Finding>()
         val raw = StringBuilder()
 
@@ -370,18 +383,25 @@ class AdvancedActivity : BaseActivity() {
 
         tvDiagSummary.visibility = View.VISIBLE
         tvDiagSummary.text = summary
+        val summaryLower = summary.lowercase(Locale.ROOT)
+        val noIssue = summary.startsWith("未发现") || summaryLower.contains("no issue")
         tvDiagSummary.setTextColor(
             when {
-                summary.contains("异常") -> color(R.color.warn)
-                summary.contains("注意") -> color(R.color.caution)
-                summary.startsWith("未发现") -> color(R.color.ok)
+                !noIssue && (summary.contains("异常") || summaryLower.contains("error") || summaryLower.contains("issue")) -> color(R.color.warn)
+                summary.contains("注意") || summaryLower.contains("warn") || summaryLower.contains("notice") -> color(R.color.caution)
+                noIssue -> color(R.color.ok)
                 else -> color(R.color.primary)
             }
         )
 
         llDiagFindings.removeAllViews()
         if (findings.isEmpty()) {
-            addFindingView("info", "诊断输出", "没有解析到结构化发现，请查看详细数据。", "")
+            addFindingView(
+                "info",
+                getString(R.string.adv_diag_no_findings_title),
+                getString(R.string.adv_diag_no_findings_body),
+                ""
+            )
         } else {
             findings.forEach { addFindingView(it.tone, it.title, it.detail, it.hint) }
         }
@@ -389,7 +409,7 @@ class AdvancedActivity : BaseActivity() {
         diagRaw = raw.toString().trimEnd()
         tvDiagReport.text = diagRaw
         btnDiagDetail.visibility = if (diagRaw.isBlank()) View.GONE else View.VISIBLE
-        btnDiagDetail.text = "显示详细数据"
+        btnDiagDetail.text = getString(R.string.adv_btn_diag_show)
         tvDiagReport.visibility = View.GONE
     }
 
@@ -433,7 +453,7 @@ class AdvancedActivity : BaseActivity() {
         }
         if (hint.isNotBlank()) {
             box.addView(TextView(this).apply {
-                text = "建议：$hint"
+                text = getString(R.string.common_suggestion, hint)
                 setTextColor(color(R.color.text_secondary))
                 setPadding(0, dp(3), 0, 0)
                 TypographyApplier.styleText(this, weight = 400, baseSp = 11.5f)
@@ -448,11 +468,11 @@ class AdvancedActivity : BaseActivity() {
     // ---------------- Virtual Disk ----------------
 
     private fun loadDiskInfo() {
-        tvDiskInfo.text = "读取中…"
-        Actions.read("磁盘信息", { HaosCtl.diskInfo() }) { r ->
+        tvDiskInfo.text = getString(R.string.common_reading)
+        Actions.read("disk-info", { HaosCtl.diskInfo() }) { r ->
             if (isFinishing || isDestroyed) return@read
             if (!r.ok) {
-                tvDiskInfo.text = "读取失败 rc=${r.code}\n" + r.text()
+                tvDiskInfo.text = getString(R.string.common_read_failed, r.code, r.text())
                 return@read
             }
             try {
@@ -462,39 +482,39 @@ class AdvancedActivity : BaseActivity() {
                 val amb = o.optInt("allocated_mb", 0)
                 val hfree = o.optInt("host_free_mb", 0)
                 val discard = o.optBoolean("discard", false)
-                val sb = StringBuilder()
-                sb.append("格式 ").append(fmt)
-                    .append(" · 虚拟 ").append(Labels.gb(vmb)).append(" GB")
-                    .append(" · 实际占用 ").append(Labels.gb(amb)).append(" GB\n")
-                sb.append("手机剩余 ").append(Labels.gb(hfree)).append(" GB · discard=")
-                    .append(if (discard) "on" else "off")
-                if (!discard) sb.append("（未启用时 fstrim 不会缩小宿主文件）")
-                tvDiskInfo.text = sb.toString()
+                val discardStr = if (discard) "on" else "off"
+                val noDiscardNote = if (!discard) getString(R.string.adv_disk_no_discard) else ""
+                tvDiskInfo.text = getString(
+                    R.string.adv_disk_info_fmt,
+                    fmt,
+                    Labels.gb(vmb),
+                    Labels.gb(amb),
+                    Labels.gb(hfree),
+                    discardStr,
+                    noDiscardNote
+                )
             } catch (e: Exception) {
-                tvDiskInfo.text = "解析失败：${e.message}\n" + r.out.take(1000)
+                tvDiskInfo.text = getString(R.string.common_parse_failed, e.message ?: "", r.out.take(1000))
             }
         }
     }
 
     private fun trimDisk() {
         alertDialogBuilder()
-            .setTitle("回收虚拟磁盘空间")
-            .setMessage(
-                "通过 guest 串口对所有已挂载分区执行 fstrim，把 guest 内部已释放的块还给手机存储。" +
-                    "不会删除数据，也不重启 HAOS；串口忙时可能会失败。确定继续？"
-            )
-            .setNegativeButton("取消", null)
-            .setPositiveButton("开始回收") { _, _ -> doTrim() }
+            .setTitle(getString(R.string.adv_disk_trim_title))
+            .setMessage(getString(R.string.adv_disk_trim_msg))
+            .setNegativeButton(getString(R.string.common_cancel), null)
+            .setPositiveButton(getString(R.string.adv_disk_trim_btn)) { _, _ -> doTrim() }
             .show()
     }
 
     private fun doTrim() {
         tvDiskResult.visibility = View.VISIBLE
-        tvDiskResult.text = "回收中（几秒到一分钟）…"
-        val started = Actions.run("回收磁盘", { HaosCtl.diskTrim() }) { r ->
+        tvDiskResult.text = getString(R.string.adv_disk_trim_running)
+        val started = Actions.run("disk-trim", { HaosCtl.diskTrim() }) { r ->
             if (isFinishing || isDestroyed) return@run
             if (!r.ok) {
-                tvDiskResult.text = "回收失败 rc=${r.code}\n" + r.text()
+                tvDiskResult.text = getString(R.string.adv_disk_trim_failed, r.code, r.text())
                 loadDiskInfo()
                 return@run
             }
@@ -505,55 +525,59 @@ class AdvancedActivity : BaseActivity() {
                 val after = o.optInt("after_mb", 0)
                 val guest = o.optString("guest", "").take(1200)
                 tvDiskResult.text = if (rec > 0) {
-                    "已回收 ${rec} MB（${Labels.gb(before)} → ${Labels.gb(after)} GB）。\n$guest"
+                    getString(R.string.adv_disk_trim_reclaimed, rec, Labels.gb(before), Labels.gb(after), guest)
                 } else {
-                    "本次未回收（0 MB）。说明镜像里的空闲块本来就是稀疏空洞；要进一步降低占用需先在 HA 内删除不需要的数据或备份，再执行回收。\n$guest"
+                    getString(R.string.adv_disk_trim_zero, guest)
                 }
             } catch (e: Exception) {
-                tvDiskResult.text = "解析失败：${e.message}\n" + r.out.take(1200)
+                tvDiskResult.text = getString(R.string.common_parse_failed, e.message ?: "", r.out.take(1200))
             }
             loadDiskInfo()
         }
-        if (!started) tvDiskResult.text = "有操作正在执行，请稍候"
+        if (!started) tvDiskResult.text = getString(R.string.common_busy_wait)
     }
 
     // ---------------- mDNS Services Table (atomic validate-before-write) ----------------
 
     private fun loadServicesTable() {
-        tvEditorMsg.text = "读取服务表…"
-        Actions.read("读取服务表", { RootShell.readFile(RootShell.SERVICES_FILE) }) { r ->
+        tvEditorMsg.text = getString(R.string.adv_mdns_loading)
+        Actions.read("mdns-read", { RootShell.readFile(RootShell.SERVICES_FILE) }) { r ->
             if (isFinishing || isDestroyed) return@read
             if (r.ok) {
                 etServices.setText(r.out)
-                tvEditorMsg.text = "已载入当前服务表"
+                tvEditorMsg.text = getString(R.string.adv_mdns_loaded)
             } else {
-                tvEditorMsg.text = "读取失败 rc=${r.code}\n" + r.text()
+                tvEditorMsg.text = getString(R.string.common_read_failed, r.code, r.text())
             }
         }
     }
 
     private fun reloadMdns() {
-        val started = Actions.run("重载 mDNS", { HaosCtl.mdnsReload() }) { r ->
+        val started = Actions.run("mdns-reload", { HaosCtl.mdnsReload() }) { r ->
             if (isFinishing || isDestroyed) return@run
-            tvEditorMsg.text = if (r.ok) "mDNS 已重载\n" + r.out.take(800) else "重载失败 rc=${r.code}\n" + r.text()
+            tvEditorMsg.text = if (r.ok) {
+                getString(R.string.adv_mdns_reloaded, r.out.take(800))
+            } else {
+                getString(R.string.adv_mdns_reload_failed, r.code, r.text())
+            }
             StatusStore.refresh()
         }
-        if (!started) tvEditorMsg.text = "有操作正在执行，请稍候"
+        if (!started) tvEditorMsg.text = getString(R.string.common_busy_wait)
     }
 
     private fun saveServicesReload() {
         val content = etServices.text.toString()
-        val started = Actions.run("校验保存服务表", { HaosCtl.mdnsSet(content) }) { r ->
+        val started = Actions.run("mdns-set", { HaosCtl.mdnsSet(content) }) { r ->
             if (isFinishing || isDestroyed) return@run
             tvEditorMsg.text = if (r.ok) {
-                "校验通过，已原子替换并重载 mDNS\n" + r.out.take(800)
+                getString(R.string.adv_mdns_saved, r.out.take(800))
             } else {
-                "校验/重载失败（线上服务表未被改动）rc=${r.code}\n" + r.text()
+                getString(R.string.adv_mdns_save_failed, r.code, r.text())
             }
             if (r.ok) loadServicesTable()
             StatusStore.refresh()
         }
-        if (!started) tvEditorMsg.text = "有操作正在执行，请稍候"
+        if (!started) tvEditorMsg.text = getString(R.string.common_busy_wait)
     }
 
     private fun color(res: Int): Int = themeColor(res)

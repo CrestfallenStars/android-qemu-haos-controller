@@ -6,10 +6,23 @@ object Formats {
 
     /** Human-readable summary of `haosctl mdns autodetect` output. */
     fun detect(r: RootShell.Result): String {
-        if (!r.ok) return "自动探测失败 rc=${r.code}\n" + r.text()
+        if (!r.ok) {
+            return HaosApp.str(
+                R.string.svc_autodetect_failed,
+                "Auto-detect failed rc=%1\$d\n%2\$s",
+                r.code,
+                r.text()
+            )
+        }
         return try {
             val o = JSONObject(r.out)
-            val sb = StringBuilder("已应用 ${o.optInt("detected")} 条服务")
+            val sb = StringBuilder(
+                HaosApp.str(
+                    R.string.svc_autodetect_applied,
+                    "Applied %1\$d services",
+                    o.optInt("detected")
+                )
+            )
             val arr = o.optJSONArray("services")
             if (arr != null) {
                 for (i in 0 until arr.length()) {
@@ -21,7 +34,7 @@ object Formats {
             }
             val added = o.optJSONArray("added_ports")
             if (added != null && added.length() > 0) {
-                sb.append("\n新增转发：")
+                sb.append(HaosApp.str(R.string.svc_autodetect_added_ports, "\nAdded forwards:"))
                 for (i in 0 until added.length()) {
                     val p = added.getJSONObject(i)
                     sb.append("\n  ").append(p.optString("proto")).append(' ')

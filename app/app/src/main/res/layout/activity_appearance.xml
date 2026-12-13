@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -21,7 +22,7 @@
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:background="@drawable/bg_back_button"
-            android:contentDescription="返回"
+            android:contentDescription="@string/cd_back"
             android:padding="8dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_arrow_back" />
@@ -31,7 +32,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:text="外观" />
+            android:text="@string/app_title" />
     </LinearLayout>
 
     <View
@@ -52,6 +53,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
                 android:orientation="vertical"
                 android:padding="16dp"
                 android:background="@drawable/bg_card">
@@ -60,13 +62,98 @@
                     style="@style/CardTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="主题" />
+                    android:text="@string/app_section_lang" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="深浅色模式会同步调整状态栏、卡片、文字与按钮颜色，原地平滑切换，立即生效。"
+                    android:text="@string/app_lang_desc"
+                    android:textSize="12sp"
+                    android:textColor="@color/text_secondary" />
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/tgLanguage"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    app:singleSelection="true"
+                    app:selectionRequired="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnLangSystem"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="42dp"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:textAllCaps="false"
+                        android:textSize="13sp"
+                        android:fontFamily="?attr/appFont500"
+                        android:textFontWeight="500"
+                        app:strokeColor="@color/divider"
+                        android:text="@string/app_lang_system" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnLangEn"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="42dp"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:textAllCaps="false"
+                        android:textSize="13sp"
+                        android:fontFamily="?attr/appFont500"
+                        android:textFontWeight="500"
+                        app:strokeColor="@color/divider"
+                        android:text="@string/app_lang_en" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnLangZh"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="42dp"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:textAllCaps="false"
+                        android:textSize="13sp"
+                        android:fontFamily="?attr/appFont500"
+                        android:textFontWeight="500"
+                        app:strokeColor="@color/divider"
+                        android:text="@string/app_lang_zh" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:background="@drawable/bg_card">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/app_section_theme" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/app_theme_desc"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
@@ -81,19 +168,19 @@
                         android:id="@+id/rbThemeSystem"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="跟随系统" />
+                        android:text="@string/app_theme_system" />
 
                     <RadioButton
                         android:id="@+id/rbThemeLight"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="浅色" />
+                        android:text="@string/app_theme_light" />
 
                     <RadioButton
                         android:id="@+id/rbThemeDark"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="深色" />
+                        android:text="@string/app_theme_dark" />
                 </RadioGroup>
             </LinearLayout>
 
@@ -109,20 +196,20 @@
                     style="@style/CardTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="字体" />
+                    android:text="@string/app_section_font" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/swFollowFont"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="跟随系统字体"
+                    android:text="@string/app_sw_sys_font"
                     android:textSize="14sp" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="关闭时使用内置 Noto Sans SC（OFL 许可），覆盖简体中文、拉丁字母和常用符号；其它文字由系统字体补齐。开启后恢复设备默认字体。"
+                    android:text="@string/app_sw_sys_font_desc"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
@@ -131,13 +218,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="跟随系统字体缩放"
+                    android:text="@string/app_sw_sys_scale"
                     android:textSize="14sp" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="默认跟随系统。关闭后可用下方滑条单独调整 App 内字号，不影响系统设置。"
+                    android:text="@string/app_sw_sys_scale_desc"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
@@ -153,7 +240,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="字体缩放" />
+                        android:text="@string/app_lbl_scale" />
 
                     <TextView
                         android:id="@+id/tvScaleValue"
@@ -197,7 +284,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="预览"
+                    android:text="@string/app_lbl_preview"
                     android:textSize="11sp"
                     android:textColor="@color/text_secondary" />
 
@@ -232,7 +319,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="首页显示" />
+                        android:text="@string/app_section_dashboard" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnResetDashboardCards"
@@ -240,14 +327,14 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textSize="12sp"
-                        android:text="恢复默认" />
+                        android:text="@string/common_restore_defaults" />
                 </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="按住左侧手柄上下拖动可调整概览页面板顺序；除「控制面板」外，其余面板均可单独关闭。立即生效。"
+                    android:text="@string/app_dashboard_desc"
                     android:textSize="12sp"
                     android:lineSpacingExtra="2dp"
                     android:textColor="@color/text_secondary" />
@@ -271,13 +358,13 @@
                     android:id="@+id/cbMemIndicator"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="显示内存状态指示（宽松 / 一般 / 紧张）"
+                    android:text="@string/app_sw_mem_indicator"
                     android:textSize="14sp" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="关闭后首页只保留 QEMU/手机的内存与 swap 数值，不显示三档颜色和性能提示。立即生效。"
+                    android:text="@string/app_sw_mem_indicator_desc"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
@@ -299,13 +386,13 @@
                         style="@style/CardValueStrong"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="性能监控面板设置" />
+                        android:text="@string/app_section_perf" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:text="自由勾选需要展示的图表，并可调整图表 X 轴时间刻度间距。立即生效。"
+                        android:text="@string/app_perf_desc"
                         android:textSize="12sp"
                         android:textColor="@color/text_secondary" />
 
@@ -316,12 +403,12 @@
 
                         <TextView
                             style="@style/SettingRowLabel"
-                            android:text="图表 X 轴单位间距" />
+                            android:text="@string/app_lbl_x_step" />
 
                         <TextView
                             android:id="@+id/tvChartXStepValue"
                             style="@style/SettingRowValue"
-                            android:text="每格 30 秒 · 2 分钟" />
+                            android:text="@string/app_x_step_30_short" />
 
                         <ImageView
                             style="@style/SettingRowChevron" />
@@ -332,56 +419,56 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="手机内存与 Swap 使用率进度条"
+                        android:text="@string/app_sw_chart_bars"
                         android:textSize="13.5sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swChartCpu"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="QEMU CPU 占用趋势图"
+                        android:text="@string/app_sw_chart_cpu"
                         android:textSize="13.5sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swChartQemuMem"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="QEMU 常驻 / 换出内存趋势图"
+                        android:text="@string/app_sw_chart_qemu_mem"
                         android:textSize="13.5sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swChartHostMem"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="手机内存与 Swap 趋势图"
+                        android:text="@string/app_sw_chart_host_mem"
                         android:textSize="13.5sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swChartSwapPressure"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="QEMU 换出压力占比图（Swap 抖动监测）"
+                        android:text="@string/app_sw_chart_swap_pressure"
                         android:textSize="13.5sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swChartServiceHealth"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="HA 服务与端口健康度趋势图"
+                        android:text="@string/app_sw_chart_service_health"
                         android:textSize="13.5sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swChartLogActivity"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="HAOS 串口日志活跃速率图（KB/分）"
+                        android:text="@string/app_sw_chart_log_activity"
                         android:textSize="13.5sp" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swChartStorage"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="存储余量与镜像占用趋势图"
+                        android:text="@string/app_sw_chart_storage"
                         android:textSize="13.5sp" />
                 </LinearLayout>
             </LinearLayout>

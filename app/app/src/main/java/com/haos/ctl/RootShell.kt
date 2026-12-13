@@ -33,10 +33,24 @@ object RootShell {
         override val mode: TransportMode = TransportMode.UNAVAILABLE
         override fun isAvailable(): Boolean = false
         override fun ctl(vararg args: String, stdin: String?, timeoutSec: Long): Result =
-            Result(-1, "", "尚未选择启动模式，请先在安装向导中选择 Root 或非 Root 模式")
+            Result(
+                -1,
+                "",
+                HaosApp.str(
+                    R.string.tr_mode_unset,
+                    "Launch mode not selected. Choose Root or Non-Root mode in Setup Wizard first."
+                )
+            )
 
         override fun readFile(path: String): Result =
-            Result(-1, "", "尚未选择启动模式，请先在安装向导中选择 Root 或非 Root 模式")
+            Result(
+                -1,
+                "",
+                HaosApp.str(
+                    R.string.tr_mode_unset,
+                    "Launch mode not selected. Choose Root or Non-Root mode in Setup Wizard first."
+                )
+            )
     }
 
     @Volatile

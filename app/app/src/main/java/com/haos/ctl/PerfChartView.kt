@@ -40,7 +40,7 @@ class PerfChartView @JvmOverloads constructor(
     private var xStepSec: Int = 30
     private var unitSuffix: String = "%"
     private var hardMaxCeiling: Float? = 100f
-    private var emptyText: String = "等待采样数据（每 10 秒更新）…"
+    private var emptyText: String = HaosApp.str(R.string.chart_waiting_samples, "Waiting for samples (every 10s)…")
 
     private val density = resources.displayMetrics.density
 
@@ -110,7 +110,7 @@ class PerfChartView @JvmOverloads constructor(
         stepSec: Int = 30,
         unit: String = "%",
         hardCeiling: Float? = 100f,
-        emptyPlaceholder: String = "等待采样数据（每 10 秒更新）…"
+        emptyPlaceholder: String = HaosApp.str(R.string.chart_waiting_samples, "Waiting for samples (every 10s)…")
     ) {
         timestampsMs = timestamps
         seriesList = series
@@ -328,7 +328,7 @@ class PerfChartView @JvmOverloads constructor(
         }
 
         fun formatTimeOffset(secAgo: Int): String = when {
-            secAgo <= 0 -> "现在"
+            secAgo <= 0 -> HaosApp.str(R.string.chart_now, "Now")
             secAgo % 60 == 0 -> "-${secAgo / 60}m"
             else -> "-${secAgo}s"
         }
