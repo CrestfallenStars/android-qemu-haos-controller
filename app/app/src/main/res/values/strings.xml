@@ -299,7 +299,7 @@
     <string name="set_sw_wakelock">Hold CPU wakelock (reduce sleep throttling)</string>
     <string name="set_sw_sshd">Start sshd on launch (port 8022 key-only)</string>
     <string name="set_sw_reset_atry">Reset A_TRY counter before start</string>
-    <string name="set_boot_hint">• Start on boot: requires Termux:Boot with system auto-start allowed; otherwise HAOS will not start automatically after reboot.\n• CPU wakelock: foreground service holds a partial wakelock to reduce screen-off sleep; increases battery usage.\n• sshd: starts Termux SSH daemon (port 8022, key authentication only) for remote maintenance.\n• Reset A_TRY: zeroes consecutive boot failure counter on start; disabling keeps the count and enters rescue mode at 3.</string>
+    <string name="set_boot_hint">• Start on boot: handled directly by this app on system boot (no Termux:Boot required); allow auto-start for this app, disable battery optimization for both this app and Termux in system settings, and open this app at least once after installation.\n• CPU wakelock: foreground service holds a partial wakelock to reduce screen-off sleep; increases battery usage.\n• sshd: starts Termux SSH daemon (port 8022, key authentication only) for remote maintenance.\n• Reset A_TRY: zeroes consecutive boot failure counter on start; disabling keeps the count and enters rescue mode at 3.</string>
     <string name="set_card_ports">Port Forwarding (hostfwd)</string>
     <string name="set_ports_desc">View and edit on a dedicated screen (read-only until you tap Edit). Changes are written to app.config.json and applied on HAOS restart.</string>
     <string name="set_ports_summary_fmt">%1$d rules, %2$d enabled</string>

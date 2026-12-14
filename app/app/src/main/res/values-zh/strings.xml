@@ -299,7 +299,7 @@
     <string name="set_sw_wakelock">保持 CPU 唤醒锁（减少息屏休眠）</string>
     <string name="set_sw_sshd">启动时拉起 sshd（8022 密钥登录）</string>
     <string name="set_sw_reset_atry">启动前自动重置 A_TRY 计数</string>
-    <string name="set_boot_hint">• 开机自动启动：需要安装 Termux:Boot，并在系统设置中允许它自启动；否则手机重启后不会自动拉起 HAOS。\n• 保持唤醒：前台服务持有 CPU 唤醒锁，减少锁屏/息屏后后台被休眠；会增加耗电。\n• 启动时拉起 sshd：同时启动 Termux 的 SSH 服务（默认 8022，仅密钥登录），便于远程维护。\n• 启动前重置 A_TRY：每次启动前把连续启动尝试计数归零；关闭则保留计数，达到 3 次会进入救援模式。</string>
+    <string name="set_boot_hint">• 开机自动启动：由本应用直接接收开机广播拉起 HAOS（无需安装 Termux:Boot）；请在系统设置中允许本应用自启动、为本应用与 Termux 关闭电池优化，且安装后至少手动打开一次应用。\n• 保持唤醒：前台服务持有 CPU 唤醒锁，减少锁屏/息屏后后台被休眠；会增加耗电。\n• 启动时拉起 sshd：同时启动 Termux 的 SSH 服务（默认 8022，仅密钥登录），便于远程维护。\n• 启动前重置 A_TRY：每次启动前把连续启动尝试计数归零；关闭则保留计数，达到 3 次会进入救援模式。</string>
     <string name="set_card_ports">端口转发（hostfwd）</string>
     <string name="set_ports_desc">在独立页面中查看和编辑；默认只读，点「编辑」后才显示启停和删除。在端口页保存后写入 app.config.json，重启 HAOS 后生效。</string>
     <string name="set_ports_summary_fmt">共 %1$d 条规则，%2$d 条已启用</string>
