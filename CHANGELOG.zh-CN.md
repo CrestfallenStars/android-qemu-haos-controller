@@ -2,6 +2,18 @@
 
 [English](./CHANGELOG.md) | 简体中文
 
+## v1.0.1
+
+正式版发布（`1.0.1`），新增按需切换 CoreDNS DoT 回退开关，修复 mDNS 自反射引起的同 ID 实例重复告警日志，并补齐 Apache-2.0 开源协议与新版双语文档。
+
+### 主要更新
+
+- **HAOS CoreDNS DoT 回退开关**：在 `haosctl` 新增 `dns status [--json]` 与 `dns fallback <on|off>`（在 `serial` 锁保护下通过 `docker exec hassio_cli ha ... </dev/null` 直接调用，避免占用串口终端输入），在无 Root Bridge（`haos_bridge.py`）放行 `dns` 子命令，并在「高级 → 网络与 DNS 诊断」新增双语状态读取与确认切换开关。保持海外用户默认的 `fallback=true` 不变，同时支持受限网络环境下按需关闭 Cloudflare DoT（`853` 端口）回退。
+- **mDNS 自反射修复（`hk_mdns.c`）**：过滤发往宿主机自身 LAN IP 的 `_home-assistant._tcp` 组播/单播探测应答，消除 Home Assistant 日志中的 Zeroconf 同 ID 实例告警，同时保留局域网设备正常发现。
+- **开源协议、仓库标识与文档重构**：补充 Apache-2.0 `LICENSE` 与 `NOTICE`，统一仓库链接为 `home-assistant-os-android-manager`，重写中英文 README 并修正过时的 Termux:Boot 配置提示。
+
+---
+
 ## v1.0.0-beta
 
 当前公开测试版，在 `v1.0.0-alpha` 架构重构基础上整合了完整多语言支持、自适应图标、交互体验打磨、跨设备安装兼容加固、可扩展性能监控面板与 GitHub Actions 自动发布流水线。

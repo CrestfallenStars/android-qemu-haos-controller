@@ -2,6 +2,18 @@
 
 English | [简体中文](./CHANGELOG.zh-CN.md)
 
+## v1.0.1
+
+Stable `1.0.1` release adding on-demand CoreDNS DoT fallback management, eliminating mDNS duplicate-instance log warnings, and completing Apache-2.0 licensing and bilingual documentation updates.
+
+### Highlights
+
+- **HAOS CoreDNS DoT Fallback Toggle**: Added `haosctl dns status [--json]` and `haosctl dns fallback <on|off>` (invoking `docker exec hassio_cli ha ... </dev/null` directly under the `serial` lock), allowlisted `dns` in `haos_bridge.py`, and added bilingual read/toggle controls with a confirmation dialog under Advanced -> Network & DNS Diagnostics (`AdvancedActivity`). Keeps HAOS default `fallback=true` unchanged for global users while allowing restricted networks to disable Cloudflare DoT (`:853`) fallback on demand.
+- **mDNS Self-Reflection Fix (`hk_mdns.c`)**: Suppressed `_home-assistant._tcp` multicast and unicast replies to the host's own LAN IP to prevent Home Assistant Zeroconf duplicate-instance warnings in logs while preserving normal LAN discovery.
+- **Licensing, Repository Identity & Docs**: Added Apache-2.0 `LICENSE` and `NOTICE`, updated repository links to `home-assistant-os-android-manager`, overhauled bilingual READMEs (`README.md` / `README_zh.md`), and fixed outdated Termux:Boot hints.
+
+---
+
 ## v1.0.0-beta
 
 Current public beta release integrating the `v1.0.0-alpha` control-layer rewrite with UI refinements, bilingual localization, adaptive telemetry monitoring, cross-device installer hardening, and automated CI/Release packaging.
