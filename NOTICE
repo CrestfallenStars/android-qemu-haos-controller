@@ -1,0 +1,28 @@
+Home Assistant OS Android Manager
+https://github.com/CrestfallenStars/home-assistant-os-android-manager
+
+Copyright 2026 CrestfallenStars and contributors (including KSHRN)
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file in the repository root for the full license text.
+
+------------------------------------------------------------------------
+Third-Party Components and Assets
+------------------------------------------------------------------------
+
+1. Bundled CJK Font (Noto Sans SC / Source Han Sans)
+   File: app/app/src/main/res/font/noto_sans_sc.ttf
+   License: SIL Open Font License, Version 1.1 (OFL-1.1)
+   Notice: This font asset is licensed separately under SIL OFL-1.1 and
+           is NOT governed by the Apache License 2.0. See the full
+           license text and copyright notice in:
+           app/app/src/main/assets/fonts/OFL.txt
+
+2. Shizuku API (dev.rikka.shizuku:api, dev.rikka.shizuku:provider)
+   License: MIT License
+   https://github.com/RikkaApps/Shizuku-API
+
+3. AndroidX & Material Components for Android
+   (androidx.appcompat, androidx.core, com.google.android.material)
+   License: Apache License, Version 2.0
+   https://developer.android.com/jetpack
