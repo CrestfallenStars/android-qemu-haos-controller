@@ -75,6 +75,7 @@ typedef struct {
 static service_t services[MAX_SERVICES];
 static int nservices = 0;
 static char lan_ip[64] = "";
+static struct in_addr lan_addr;
 static char server_name[256] = DEFAULT_SERVER;
 static int debug = 0;
 static int mdns_port = DEFAULT_PORT;
@@ -440,13 +441,19 @@ static size_t build_a_only(uint8_t *out, size_t cap, uint16_t txid)
     return finish_packet(out, cap, &b, txid, 1, 0);
 }
 
+static int is_ha_service_type(const char *t)
+{
+    return strcasecmp(t, "_home-assistant._tcp.local.") == 0;
+}
+
 /* _services._dns-sd._udp.local. PTR -> one PTR per unique advertised type */
-static size_t build_service_types(uint8_t *out, size_t cap, uint16_t txid)
+static size_t build_service_types(uint8_t *out, size_t cap, uint16_t txid, int skip_ha)
 {
     uint8_t body[MTU_BODY_CAP];
     buf_t b = {body, 0, sizeof(body), 0};
     int an = 0;
     for (int i = 0; i < nservices; i++) {
+        if (skip_ha && is_ha_service_type(services[i].type)) continue;
         int dup = 0;
         for (int j = 0; j < i; j++) {
             if (strcasecmp(services[j].type, services[i].type) == 0) { dup = 1; break; }
@@ -462,6 +469,7 @@ static size_t build_service_types(uint8_t *out, size_t cap, uint16_t txid)
         put_len16(&b, lp);
         an++;
     }
+    if (an == 0) return 0;
     return finish_packet(out, cap, &b, txid, an, 0);
 }
 
@@ -527,6 +535,9 @@ static void handle_query(const uint8_t *pkt, size_t len, const struct sockaddr_i
     uint16_t raw_id = (uint16_t)((pkt[0] << 8) | pkt[1]);
     int legacy_unicast = (ntohs(peer->sin_port) != (uint16_t)mdns_port);
     uint16_t resp_id = legacy_unicast ? raw_id : 0;
+    /* Ignore self-reflected Home Assistant queries coming through host LAN NAT (QEMU SLIRP). */
+    int from_self_lan = (peer->sin_addr.s_addr == lan_addr.s_addr) &&
+                        (ntohl(lan_addr.s_addr) != (uint32_t)INADDR_LOOPBACK);
 
     int qd = (pkt[4] << 8) | pkt[5];
     if (qd > MAX_QUESTIONS_PER_PKT) qd = MAX_QUESTIONS_PER_PKT;
@@ -561,26 +572,28 @@ static void handle_query(const uint8_t *pkt, size_t len, const struct sockaddr_i
             (qtype == T_QTYPE_PTR || qtype == T_QTYPE_ANY)) {
             if (!sent_types_enum) {
                 sent_types_enum = 1;
-                n = build_service_types(out, sizeof(out), resp_id);
+                n = build_service_types(out, sizeof(out), resp_id, from_self_lan);
                 if (n) send_packet(out, n, dst);
             }
         } else if (tidx >= 0 && (qtype == T_QTYPE_PTR || qtype == T_QTYPE_ANY)) {
-            if (!sent_type[tidx]) {
+            if (!(from_self_lan && is_ha_service_type(name)) && !sent_type[tidx]) {
                 sent_type[tidx] = 1;
                 send_type_response(name, resp_id, dst);
                 n = 1; /* for debug log */
             }
         } else if (idx >= 0 &&
                    (qtype == T_QTYPE_SRV || qtype == T_QTYPE_TXT || qtype == T_QTYPE_ANY)) {
-            uint8_t mask = 0;
-            if (qtype == T_QTYPE_SRV || qtype == T_QTYPE_ANY) mask |= 1;
-            if (qtype == T_QTYPE_TXT || qtype == T_QTYPE_ANY) mask |= 2;
-            uint8_t todo = (uint8_t)(mask & (uint8_t)(~sent_inst[idx]));
-            if (todo) {
-                sent_inst[idx] |= todo;
-                n = build_instance(out, sizeof(out), idx,
-                                   (todo & 1) != 0, (todo & 2) != 0, resp_id);
-                if (n) send_packet(out, n, dst);
+            if (!(from_self_lan && is_ha_service_type(services[idx].type))) {
+                uint8_t mask = 0;
+                if (qtype == T_QTYPE_SRV || qtype == T_QTYPE_ANY) mask |= 1;
+                if (qtype == T_QTYPE_TXT || qtype == T_QTYPE_ANY) mask |= 2;
+                uint8_t todo = (uint8_t)(mask & (uint8_t)(~sent_inst[idx]));
+                if (todo) {
+                    sent_inst[idx] |= todo;
+                    n = build_instance(out, sizeof(out), idx,
+                                       (todo & 1) != 0, (todo & 2) != 0, resp_id);
+                    if (n) send_packet(out, n, dst);
+                }
             }
         } else if (strcasecmp(name, server_name) == 0 &&
                    (qtype == T_QTYPE_A || qtype == T_QTYPE_ANY)) {
@@ -826,6 +839,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "bad LAN IP '%s'\n", lan_ip);
         return 1;
     }
+    lan_addr = lan;
 
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
