@@ -258,3 +258,39 @@ data class InstallStatus(
         }
     }
 }
+
+/** Parsed `haosctl dns status --json` or `haosctl dns fallback <on|off>`. */
+data class DnsFallbackStatus(
+    val fallback: Boolean,
+    val servers: List<String>,
+    val locals: List<String>,
+    val version: String,
+    val restarted: Boolean = false
+) {
+    companion object {
+        fun parse(s: String): DnsFallbackStatus? {
+            return try {
+                val o = JSONObject(s)
+                if (!o.optBoolean("ok", false) || !o.has("fallback")) return null
+                fun arrList(key: String): List<String> {
+                    val arr = o.optJSONArray(key) ?: return emptyList()
+                    val out = ArrayList<String>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        val v = arr.optString(i, "").trim()
+                        if (v.isNotEmpty()) out.add(v)
+                    }
+                    return out
+                }
+                DnsFallbackStatus(
+                    fallback = o.optBoolean("fallback", true),
+                    servers = arrList("servers"),
+                    locals = arrList("locals"),
+                    version = o.optString("version", ""),
+                    restarted = o.optBoolean("restarted", false)
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}

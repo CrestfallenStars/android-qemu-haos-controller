@@ -441,6 +441,21 @@
     <string name="adv_diag_done">Diagnostics complete</string>
     <string name="adv_diag_no_findings_title">Diagnostic Output</string>
     <string name="adv_diag_no_findings_body">No structured findings parsed; expand Raw Details to inspect output.</string>
+    <string name="adv_dns_fb_title">HAOS DNS Fallback (DoT)</string>
+    <string name="adv_dns_fb_desc">When enabled (HAOS default), CoreDNS falls back to Cloudflare DNS-over-TLS (1.1.1.1:853 / 1.0.0.1:853) if local DNS fails. Turn off if port 853 is blocked or timing out on your network; otherwise keep on. Changing this restarts hassio_dns (~30–60s) without restarting HAOS.</string>
+    <string name="adv_dns_fb_btn_read">Read Status</string>
+    <string name="adv_dns_fb_idle">Tap \"Read Status\" to query HAOS CoreDNS (uses guest serial).</string>
+    <string name="adv_dns_fb_reading">Reading HAOS DNS config via guest serial…</string>
+    <string name="adv_dns_fb_read_failed">Failed to read DNS config rc=%1$d\n%2$s</string>
+    <string name="adv_dns_fb_state_on">Enabled (fallback=true) · Upstreams: %1$s</string>
+    <string name="adv_dns_fb_state_off">Disabled (fallback=false) · Upstreams: %1$s</string>
+    <string name="adv_dns_fb_servers_none">Default (local)</string>
+    <string name="adv_dns_fb_confirm_title">Change HAOS DNS Fallback</string>
+    <string name="adv_dns_fb_confirm_on">Enable Cloudflare DoT fallback (1.1.1.1:853) and restart hassio_dns? Takes ~30–60s without restarting HAOS.</string>
+    <string name="adv_dns_fb_confirm_off">Disable Cloudflare DoT fallback (1.1.1.1:853) and restart hassio_dns? Prevents port 853 timeout floods when blocked; takes ~30–60s without restarting HAOS.</string>
+    <string name="adv_dns_fb_applying">Applying fallback=%1$s and restarting hassio_dns (~30–60s)…</string>
+    <string name="adv_dns_fb_apply_failed">Failed to update DNS fallback rc=%1$d\n%2$s</string>
+    <string name="adv_dns_fb_apply_ok">Applied and restarted hassio_dns: %1$s</string>
     <string name="adv_card_battery">Battery Optimization Whitelist</string>
     <string name="adv_battery_desc">Excludes this app from aggressive battery killing (also whitelist Termux manually) to prevent QEMU interruption. May prompt for system confirmation.</string>
     <string name="adv_btn_battery">Open Battery Settings</string>

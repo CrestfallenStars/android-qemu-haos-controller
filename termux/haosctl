@@ -1012,24 +1012,25 @@ PY
 }
 
 guest_ensure_shell() {
-  local m s i last_ln
+  local m s0 s i delta
   m="__HKE_$$_$(date +%s)__"
+  s0=$(stat -c %s "$SERIAL_LOG" 2>/dev/null || echo 0)
   printf '\003' > "$H/work/ser.in" 2>/dev/null || return 1
   sleep 0.3
-  # If sitting at a login prompt, send 'root' directly instead of feeding 'echo ...' as username
-  last_ln=$(tail -c 2048 "$SERIAL_LOG" 2>/dev/null | tr -d '\000\r' | grep -v '^[[:space:]]*$' | tail -n 1 || true)
-  case "$last_ln" in
-    *login:*|*Password:*)
-      printf '\003\n' > "$H/work/ser.in" 2>/dev/null || true
-      sleep 1.0
-      printf 'root\n' > "$H/work/ser.in" 2>/dev/null || return 1
-      sleep 2.0
-      ;;
-    *)
-      printf '\n' > "$H/work/ser.in" 2>/dev/null || return 1
+  printf '\n' > "$H/work/ser.in" 2>/dev/null || return 1
+  sleep 1.5
+  delta=$(tail -c +$((s0 + 1)) "$SERIAL_LOG" 2>/dev/null | tr -d '\000\r' || true)
+  if printf '%s' "$delta" | grep -qE 'login:|Password:'; then
+    s0=$(stat -c %s "$SERIAL_LOG" 2>/dev/null || echo 0)
+    printf 'root\n' > "$H/work/ser.in" 2>/dev/null || return 1
+    for i in $(seq 1 20); do
       sleep 0.5
-      ;;
-  esac
+      delta=$(tail -c +$((s0 + 1)) "$SERIAL_LOG" 2>/dev/null | tr -d '\000\r' || true)
+      if printf '%s' "$delta" | grep -qE '(^# |Welcome to Home Assistant OS|ha > )'; then
+        break
+      fi
+    done
+  fi
   s=$(stat -c %s "$SERIAL_LOG" 2>/dev/null || echo 0)
   printf 'echo %s\n' "$m" > "$H/work/ser.in" 2>/dev/null || return 1
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -1038,10 +1039,17 @@ guest_ensure_shell() {
     fi
     sleep 0.5
   done
+  s0=$(stat -c %s "$SERIAL_LOG" 2>/dev/null || echo 0)
   printf '\003\n' > "$H/work/ser.in" 2>/dev/null || true
   sleep 1.0
   printf 'root\n' > "$H/work/ser.in" 2>/dev/null || return 1
-  sleep 2.0
+  for i in $(seq 1 20); do
+    sleep 0.5
+    delta=$(tail -c +$((s0 + 1)) "$SERIAL_LOG" 2>/dev/null | tr -d '\000\r' || true)
+    if printf '%s' "$delta" | grep -qE '(^# |Welcome to Home Assistant OS|ha > )'; then
+      break
+    fi
+  done
   s=$(stat -c %s "$SERIAL_LOG" 2>/dev/null || echo 0)
   printf 'echo %s\n' "$m" > "$H/work/ser.in" 2>/dev/null || return 1
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -2731,6 +2739,133 @@ cmd_capabilities() {
   fi
 }
 
+# ---------------- guest DNS options (CoreDNS fallback toggle) ----------------
+cmd_dns() {
+  parse_flags "$@"
+  local sub=${POSITIONAL[0]:-status} val=${POSITIONAL[1]:-} target="" tmp out
+  case "$sub" in
+    status)
+      [ -n "$(qemu_pid)" ] || die "$E_NOTRUN" "QEMU 未运行"
+      guest_pipe_ok || die "$E_NOFILE" "串口管道不存在：需由 haosctl 启动的 QEMU（work/ser.in）"
+      command -v python3 >/dev/null 2>&1 || die "$E_FAIL" "需要 python3"
+      acquire_lock serial 60
+      guest_ensure_shell || die "$E_FAIL" "无法进入 guest 串口 shell"
+      tmp="$RUN_TMP/dns_info.block"
+      printf 'docker exec hassio_cli ha dns info </dev/null\n' > "$tmp"
+      out=$(guest_run_block "$tmp" 35) || die "$E_FAIL" "读取 ha dns info 超时"
+      python3 - "$out" <<'PY' || exit "$E_FAIL"
+import json, re, sys
+txt = sys.argv[1]
+fallback = None
+version = ""
+servers = []
+locals_ = []
+section = None
+for raw in txt.splitlines():
+    s = raw.strip()
+    if s.startswith("fallback:"):
+        v = s.split(":", 1)[1].strip().lower()
+        if v == "true": fallback = True
+        elif v == "false": fallback = False
+        section = None
+    elif s.startswith("version:"):
+        version = s.split(":", 1)[1].strip()
+        section = None
+    elif s == "servers:" or s.startswith("servers: []"):
+        section = "servers" if s == "servers:" else None
+    elif s == "locals:" or s.startswith("locals: []"):
+        section = "locals" if s == "locals:" else None
+    elif s.startswith("- ") and section in ("servers", "locals"):
+        item = s[2:].strip()
+        if section == "servers": servers.append(item)
+        else: locals_.append(item)
+    elif re.match(r"^[a-zA-Z0-9_]+:", s):
+        section = None
+if fallback is None:
+    sys.stderr.write("haosctl: 无法解析 ha dns info 输出：\n" + txt.strip()[-400:] + "\n")
+    sys.exit(1)
+print(json.dumps({
+    "ok": True,
+    "fallback": fallback,
+    "servers": servers,
+    "locals": locals_,
+    "version": version,
+}, separators=(",", ":")))
+PY
+      ;;
+    fallback)
+      case "$val" in
+        on|true|1)   target="true" ;;
+        off|false|0) target="false" ;;
+        *) die "$E_ARGS" "用法：dns fallback <on|off>" ;;
+      esac
+      [ -n "$(qemu_pid)" ] || die "$E_NOTRUN" "QEMU 未运行"
+      guest_pipe_ok || die "$E_NOFILE" "串口管道不存在：需由 haosctl 启动的 QEMU（work/ser.in）"
+      command -v python3 >/dev/null 2>&1 || die "$E_FAIL" "需要 python3"
+      acquire_lock serial 60
+      guest_ensure_shell || die "$E_FAIL" "无法进入 guest 串口 shell"
+      tmp="$RUN_TMP/dns_fb.block"
+      cat > "$tmp" <<EOF
+docker exec hassio_cli ha dns options --fallback=$target </dev/null; rc_opt=\$?; echo "__DNS_OPT_RC__=\$rc_opt"; if [ "\$rc_opt" -eq 0 ]; then docker exec hassio_cli ha dns restart </dev/null; echo "__DNS_RST_RC__=\$?"; fi
+docker exec hassio_cli ha dns info </dev/null
+EOF
+      out=$(guest_run_block "$tmp" 130) || die "$E_FAIL" "执行 ha dns options/restart 超时"
+      python3 - "$out" "$target" <<'PY' || exit "$E_FAIL"
+import json, re, sys
+txt, target_s = sys.argv[1], sys.argv[2]
+want = (target_s == "true")
+m_opt = re.search(r"__DNS_OPT_RC__=(\d+)", txt)
+m_rst = re.search(r"__DNS_RST_RC__=(\d+)", txt)
+if not m_opt or int(m_opt.group(1)) != 0:
+    sys.stderr.write("haosctl: ha dns options 执行失败：\n" + txt.strip()[-500:] + "\n")
+    sys.exit(1)
+if not m_rst or int(m_rst.group(1)) != 0:
+    sys.stderr.write("haosctl: ha dns restart 执行失败：\n" + txt.strip()[-500:] + "\n")
+    sys.exit(1)
+fallback = None
+version = ""
+servers = []
+locals_ = []
+section = None
+for raw in txt.splitlines():
+    s = raw.strip()
+    if s.startswith("fallback:"):
+        v = s.split(":", 1)[1].strip().lower()
+        if v == "true": fallback = True
+        elif v == "false": fallback = False
+        section = None
+    elif s.startswith("version:"):
+        version = s.split(":", 1)[1].strip()
+        section = None
+    elif s == "servers:" or s.startswith("servers: []"):
+        section = "servers" if s == "servers:" else None
+    elif s == "locals:" or s.startswith("locals: []"):
+        section = "locals" if s == "locals:" else None
+    elif s.startswith("- ") and section in ("servers", "locals"):
+        item = s[2:].strip()
+        if section == "servers": servers.append(item)
+        else: locals_.append(item)
+    elif re.match(r"^[a-zA-Z0-9_]+:", s):
+        section = None
+if fallback is not want:
+    sys.stderr.write(f"haosctl: fallback 验证失败 (expected={want}, actual={fallback})\n")
+    sys.exit(1)
+print(json.dumps({
+    "ok": True,
+    "fallback": fallback,
+    "restarted": True,
+    "servers": servers,
+    "locals": locals_,
+    "version": version,
+}, separators=(",", ":")))
+PY
+      ;;
+    *)
+      die "$E_ARGS" "用法：dns status [--json] | dns fallback <on|off>"
+      ;;
+  esac
+}
+
 # ---------------- doctor ----------------
 cmd_doctor() {
   local t ok=0 bad=0 mode
@@ -2824,6 +2959,7 @@ haosctl — Termux 侧控制入口
   config get | set | init | validate
   disk info | trim
   diag network [--deep]
+  dns status [--json] | fallback <on|off>    读取或切换 HAOS CoreDNS DoT 回退并重启 DNS
   capabilities [--json]                      返回运行模式、权限能力集与设备信息
   install preflight [--json]                 一键安装环境预检（S0）
   install start [options]                    后台启动可断点续跑一键安装流水线（S0–S7）
@@ -2855,6 +2991,7 @@ main() {
     config)  cmd_config "$@" ;;
     disk)    cmd_disk "$@" ;;
     diag)    cmd_diag "$@" ;;
+    dns)     cmd_dns "$@" ;;
     start)   cmd_start "$@" ;;
     stop)    cmd_stop "$@" ;;
     restart) cmd_restart "$@" ;;

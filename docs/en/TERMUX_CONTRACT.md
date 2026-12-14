@@ -69,6 +69,7 @@ $H/
 | `config get\|set\|init\|validate` | Non-Root | Atomic configuration read/write and full schema validation. |
 | `disk info\|trim` | Non-Root | Reports virtual/actual sparse disk usage and runs online guest `fstrim` (holds `serial` lock). |
 | `diag network [--deep]` | Non-Root | Quick host-side or deep guest-serial DNS/network diagnostics (`--deep` holds `serial` lock). |
+| `dns status [--json]` / `dns fallback <on\|off>` | Non-Root | Reads or toggles HAOS CoreDNS DoT fallback (`ha dns options --fallback=... && ha dns restart`, holds `serial` lock). |
 | `doctor` | Non-Root | Line-by-line environment self-check; skips root-only `swapfile` checks in Non-Root mode. |
 
 ## 4. `app.config.json` Schema

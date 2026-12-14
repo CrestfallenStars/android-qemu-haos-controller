@@ -68,6 +68,7 @@ $H/
 | `config get\|set\|init\|validate` | 无 Root 可用 | 配置原子读写与完整字段校验。 |
 | `disk info\|trim` | 无 Root 可用 | 镜像空间统计与在线 `fstrim`（持有 `serial` 锁）。 |
 | `diag network [--deep]` | 无 Root 可用 | 网络与 DNS 诊断（`--deep` 持有 `serial` 锁）。 |
+| `dns status [--json]` / `dns fallback <on\|off>` | 无 Root 可用 | 读取或切换 HAOS CoreDNS DoT 回退并重启 `hassio_dns`（持有 `serial` 锁）。 |
 | `doctor` | 无 Root 可用 | 逐项检查依赖、固件、镜像、配置、服务与磁盘余量；非 Root 模式自动跳过 `swapfile` 硬检。 |
 
 ## 4. `app.config.json` 字段约定

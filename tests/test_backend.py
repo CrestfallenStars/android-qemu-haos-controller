@@ -316,6 +316,12 @@ class TestHaosctlBash(unittest.TestCase):
         d = json.loads(r.stdout.decode())
         self.assertEqual(d["boot"]["stage"], "stopped")
 
+    def test_dns_validation_and_stopped_guards(self):
+        r_bad = run(["bash", HAOSCTL, "dns", "fallback", "maybe"], env=self.env)
+        self.assertEqual(r_bad.returncode, 2)
+        r_stopped = run(["bash", HAOSCTL, "dns", "status", "--json"], env=self.env)
+        self.assertNotEqual(r_stopped.returncode, 0)
+
     def test_guest_uptime_anchor_ignores_midline_epoch_brackets(self):
         # Verify start-of-line regex in haosctl ignores NetworkManager [1797073007.6410] epoch timestamps
         sample = (
@@ -438,6 +444,11 @@ class TestHaosBridge(unittest.TestCase):
         self.assertEqual(body["code"], 0)
         parsed = json.loads(body["out"])
         self.assertEqual(parsed["mode"], "termux_non_root")
+
+        # "dns" must be allowlisted in bridge (reaches haosctl rather than returning 403)
+        code, body = self._req("POST", "/exec", {"args": ["dns", "fallback", "invalid"]}, token=self.token)
+        self.assertEqual(code, 200)
+        self.assertEqual(body["code"], 2)
 
 
 class TestHaosctlInstall(unittest.TestCase):

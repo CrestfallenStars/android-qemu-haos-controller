@@ -441,6 +441,21 @@
     <string name="adv_diag_done">诊断完成</string>
     <string name="adv_diag_no_findings_title">诊断输出</string>
     <string name="adv_diag_no_findings_body">没有解析到结构化发现，请查看详细数据。</string>
+    <string name="adv_dns_fb_title">HAOS DNS 回退（DoT Fallback）</string>
+    <string name="adv_dns_fb_desc">开启时（HAOS 默认）：本地 DNS 无法解析时会回退到 Cloudflare 加密 DNS（1.1.1.1:853 / 1.0.0.1:853）作为兜底。若所在网络无法连通 853 端口导致大量超时或刷屏，建议关闭；海外或可连通网络建议保持开启。切换会通过 guest 串口重启 hassio_dns（约 30–60 秒），不重启 HAOS。</string>
+    <string name="adv_dns_fb_btn_read">读取当前状态</string>
+    <string name="adv_dns_fb_idle">点击「读取当前状态」从 HAOS 内部查询（使用 guest 串口）。</string>
+    <string name="adv_dns_fb_reading">正在通过 guest 串口读取 HAOS DNS 配置…</string>
+    <string name="adv_dns_fb_read_failed">读取 DNS 配置失败 rc=%1$d\n%2$s</string>
+    <string name="adv_dns_fb_state_on">已开启（fallback=true）· 上游：%1$s</string>
+    <string name="adv_dns_fb_state_off">已关闭（fallback=false）· 上游：%1$s</string>
+    <string name="adv_dns_fb_servers_none">默认（本地）</string>
+    <string name="adv_dns_fb_confirm_title">修改 HAOS DNS 回退</string>
+    <string name="adv_dns_fb_confirm_on">将开启 Cloudflare DoT 回退（1.1.1.1:853）并重启 hassio_dns（约 30–60 秒，不重启 HAOS）。确定继续？</string>
+    <string name="adv_dns_fb_confirm_off">将关闭 Cloudflare DoT 回退（1.1.1.1:853）并重启 hassio_dns（可避免 853 端口不通导致的超时刷屏；约 30–60 秒，不重启 HAOS）。确定继续？</string>
+    <string name="adv_dns_fb_applying">正在应用 fallback=%1$s 并重启 hassio_dns（约 30–60 秒）…</string>
+    <string name="adv_dns_fb_apply_failed">修改 DNS 回退失败 rc=%1$d\n%2$s</string>
+    <string name="adv_dns_fb_apply_ok">已生效并重启 hassio_dns：%1$s</string>
     <string name="adv_card_battery">电池优化白名单</string>
     <string name="adv_battery_desc">把本应用排除在系统省电清理之外（同时建议手动将 Termux 加入白名单），减少后台被系统杀掉导致 QEMU 中断。可能需要系统弹窗确认。</string>
     <string name="adv_btn_battery">打开电池优化设置</string>

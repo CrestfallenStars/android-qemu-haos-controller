@@ -78,6 +78,12 @@ object HaosCtl {
             RootShell.ctl("diag", "network", timeoutSec = 60)
         }
 
+    fun dnsStatus(): RootShell.Result =
+        RootShell.ctl("dns", "status", "--json", timeoutSec = 60)
+
+    fun dnsFallback(enabled: Boolean): RootShell.Result =
+        RootShell.ctl("dns", "fallback", if (enabled) "on" else "off", timeoutSec = 160)
+
     fun swapOn(): RootShell.Result = RootShell.ctl("swap", "on", timeoutSec = 120)
     fun protectOn(): RootShell.Result = RootShell.ctl("protect", "on")
 

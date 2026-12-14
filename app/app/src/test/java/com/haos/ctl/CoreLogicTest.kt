@@ -391,5 +391,21 @@ class CoreLogicTest {
         assertEquals(SetupStateStore.Health.READY, sReady.health)
         assertEquals(false, sReady.needsSetupBanner)
         assertEquals("Ready", sReady.pillLabel)
+
+        // DnsFallbackStatus JSON parsing
+        val dnsOff = DnsFallbackStatus.parse(
+            """{"ok":true,"fallback":false,"servers":["dns://223.5.5.5","dns://119.29.29.29"],"locals":["dns://10.0.2.3"],"version":"2026.10.0"}"""
+        )
+        assertNotNull(dnsOff)
+        assertEquals(false, dnsOff!!.fallback)
+        assertEquals(listOf("dns://223.5.5.5", "dns://119.29.29.29"), dnsOff.servers)
+        assertEquals("2026.10.0", dnsOff.version)
+
+        val dnsOn = DnsFallbackStatus.parse("""{"ok":true,"fallback":true,"restarted":true,"servers":[],"locals":[],"version":"2026.10.0"}""")
+        assertNotNull(dnsOn)
+        assertEquals(true, dnsOn!!.fallback)
+        assertEquals(true, dnsOn.restarted)
+        assertNull(DnsFallbackStatus.parse("""{"ok":false,"fallback":true}"""))
+        assertNull(DnsFallbackStatus.parse("""{"ok":true}"""))
     }
 }

@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import org.json.JSONObject
 import java.util.Locale
 
@@ -41,8 +42,15 @@ class AdvancedActivity : BaseActivity() {
     private lateinit var tvDiagReport: TextView
     private lateinit var llDiagFindings: LinearLayout
     private lateinit var btnDiagDetail: MaterialButton
+    private lateinit var swDnsFallback: MaterialSwitch
+    private lateinit var tvDnsFallbackStatus: TextView
+    private lateinit var btnDnsFallbackRefresh: MaterialButton
     private var diagRunning = false
     private var diagRaw = ""
+    private var dnsBusy = false
+    private var dnsLoaded = false
+    private var dnsFallbackCurrent = true
+    private var dnsSwitchUpdating = false
 
     private lateinit var commands: List<Cmd>
 
@@ -77,6 +85,9 @@ class AdvancedActivity : BaseActivity() {
         tvDiagReport = findViewById(R.id.tvDiagReport)
         llDiagFindings = findViewById(R.id.llDiagFindings)
         btnDiagDetail = findViewById(R.id.btnDiagDetail)
+        swDnsFallback = findViewById(R.id.swDnsFallback)
+        tvDnsFallbackStatus = findViewById(R.id.tvDnsFallbackStatus)
+        btnDnsFallbackRefresh = findViewById(R.id.btnDnsFallbackRefresh)
 
         findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<View>(R.id.btnDoctor).setOnClickListener { doctor() }
@@ -95,6 +106,30 @@ class AdvancedActivity : BaseActivity() {
             val show = tvDiagReport.visibility != View.VISIBLE
             tvDiagReport.visibility = if (show) View.VISIBLE else View.GONE
             btnDiagDetail.text = getString(if (show) R.string.adv_btn_diag_hide else R.string.adv_btn_diag_show)
+        }
+        btnDnsFallbackRefresh.setOnClickListener { loadDnsFallbackStatus() }
+        swDnsFallback.setOnCheckedChangeListener { _, isChecked ->
+            if (dnsSwitchUpdating) return@setOnCheckedChangeListener
+            if (dnsBusy || !dnsLoaded) {
+                setDnsSwitchSilently(dnsFallbackCurrent)
+                return@setOnCheckedChangeListener
+            }
+            if (isChecked == dnsFallbackCurrent) return@setOnCheckedChangeListener
+            alertDialogBuilder()
+                .setTitle(getString(R.string.adv_dns_fb_confirm_title))
+                .setMessage(
+                    getString(
+                        if (isChecked) R.string.adv_dns_fb_confirm_on else R.string.adv_dns_fb_confirm_off
+                    )
+                )
+                .setNegativeButton(getString(R.string.common_cancel)) { _, _ ->
+                    setDnsSwitchSilently(dnsFallbackCurrent)
+                }
+                .setOnCancelListener { setDnsSwitchSilently(dnsFallbackCurrent) }
+                .setPositiveButton(getString(R.string.common_confirm)) { _, _ ->
+                    applyDnsFallback(isChecked)
+                }
+                .show()
         }
         loadServicesTable()
         loadDiskInfo()
@@ -302,6 +337,98 @@ class AdvancedActivity : BaseActivity() {
             tvMonitorResult.text = (if (r.ok) "" else "rc=${r.code}\n") + cleanMonitor(r.text())
         }
         if (!started) tvMonitorResult.text = getString(R.string.common_busy_wait)
+    }
+
+    // ---------------- HAOS DNS Fallback (CoreDNS DoT) ----------------
+
+    private fun setDnsSwitchSilently(checked: Boolean) {
+        dnsSwitchUpdating = true
+        swDnsFallback.isChecked = checked
+        dnsSwitchUpdating = false
+    }
+
+    private fun formatDnsStateSummary(st: DnsFallbackStatus): String {
+        val upstreams = if (st.servers.isEmpty()) {
+            getString(R.string.adv_dns_fb_servers_none)
+        } else {
+            st.servers.joinToString(", ") { it.removePrefix("dns://") }
+        }
+        return getString(
+            if (st.fallback) R.string.adv_dns_fb_state_on else R.string.adv_dns_fb_state_off,
+            upstreams
+        )
+    }
+
+    private fun updateDnsControlsEnabled() {
+        btnDnsFallbackRefresh.isEnabled = !dnsBusy
+        swDnsFallback.isEnabled = dnsLoaded && !dnsBusy
+    }
+
+    private fun loadDnsFallbackStatus() {
+        if (dnsBusy) return
+        dnsBusy = true
+        updateDnsControlsEnabled()
+        tvDnsFallbackStatus.setTextColor(color(R.color.text_secondary))
+        tvDnsFallbackStatus.text = getString(R.string.adv_dns_fb_reading)
+        val started = Actions.run("dns-status", { HaosCtl.dnsStatus() }) { r ->
+            if (isFinishing || isDestroyed) return@run
+            dnsBusy = false
+            val st = if (r.ok) DnsFallbackStatus.parse(r.out) else null
+            if (st == null) {
+                tvDnsFallbackStatus.setTextColor(color(R.color.warn))
+                tvDnsFallbackStatus.text = getString(R.string.adv_dns_fb_read_failed, r.code, r.text())
+                updateDnsControlsEnabled()
+                return@run
+            }
+            dnsLoaded = true
+            dnsFallbackCurrent = st.fallback
+            setDnsSwitchSilently(st.fallback)
+            tvDnsFallbackStatus.setTextColor(color(if (st.fallback) R.color.primary else R.color.ok))
+            tvDnsFallbackStatus.text = formatDnsStateSummary(st)
+            updateDnsControlsEnabled()
+        }
+        if (!started) {
+            dnsBusy = false
+            updateDnsControlsEnabled()
+            tvDnsFallbackStatus.setTextColor(color(R.color.caution))
+            tvDnsFallbackStatus.text = getString(R.string.common_busy_wait)
+        }
+    }
+
+    private fun applyDnsFallback(target: Boolean) {
+        if (dnsBusy) {
+            setDnsSwitchSilently(dnsFallbackCurrent)
+            return
+        }
+        dnsBusy = true
+        updateDnsControlsEnabled()
+        tvDnsFallbackStatus.setTextColor(color(R.color.text_secondary))
+        tvDnsFallbackStatus.text = getString(R.string.adv_dns_fb_applying, if (target) "true" else "false")
+        val started = Actions.run("dns-fallback", { HaosCtl.dnsFallback(target) }) { r ->
+            if (isFinishing || isDestroyed) return@run
+            dnsBusy = false
+            val st = if (r.ok) DnsFallbackStatus.parse(r.out) else null
+            if (st == null) {
+                setDnsSwitchSilently(dnsFallbackCurrent)
+                tvDnsFallbackStatus.setTextColor(color(R.color.warn))
+                tvDnsFallbackStatus.text = getString(R.string.adv_dns_fb_apply_failed, r.code, r.text())
+                updateDnsControlsEnabled()
+                return@run
+            }
+            dnsLoaded = true
+            dnsFallbackCurrent = st.fallback
+            setDnsSwitchSilently(st.fallback)
+            tvDnsFallbackStatus.setTextColor(color(R.color.ok))
+            tvDnsFallbackStatus.text = getString(R.string.adv_dns_fb_apply_ok, formatDnsStateSummary(st))
+            updateDnsControlsEnabled()
+        }
+        if (!started) {
+            dnsBusy = false
+            setDnsSwitchSilently(dnsFallbackCurrent)
+            updateDnsControlsEnabled()
+            tvDnsFallbackStatus.setTextColor(color(R.color.caution))
+            tvDnsFallbackStatus.text = getString(R.string.common_busy_wait)
+        }
     }
 
     // ---------------- Network Diagnostics ----------------

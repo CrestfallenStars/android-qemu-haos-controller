@@ -45,6 +45,7 @@ ALLOWED_SUBCOMMANDS = frozenset({
     "config",
     "disk",
     "diag",
+    "dns",
     "start",
     "stop",
     "restart",
