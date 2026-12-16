@@ -48,6 +48,7 @@ data class ThemePalette(
     val accent: Int,
     val ok: Int,
     val okBg: Int,
+    val okBorder: Int,
     val warn: Int,
     val warnBg: Int,
     val warnBorder: Int,
@@ -55,6 +56,7 @@ data class ThemePalette(
     val cautionBg: Int,
     val idleBg: Int,
     val infoBg: Int,
+    val infoBorder: Int,
     val muted: Int,
     val navSelected: Int,
     val navNormal: Int,
@@ -86,6 +88,7 @@ data class ThemePalette(
                 accent = c(R.color.accent),
                 ok = c(R.color.ok),
                 okBg = c(R.color.ok_bg),
+                okBorder = c(R.color.ok_border),
                 warn = c(R.color.warn),
                 warnBg = c(R.color.warn_bg),
                 warnBorder = c(R.color.warn_border),
@@ -93,6 +96,7 @@ data class ThemePalette(
                 cautionBg = c(R.color.caution_bg),
                 idleBg = c(R.color.idle_bg),
                 infoBg = c(R.color.info_bg),
+                infoBorder = c(R.color.info_border),
                 muted = c(R.color.muted),
                 navSelected = c(R.color.nav_selected),
                 navNormal = c(R.color.nav_normal),
@@ -123,6 +127,7 @@ data class ThemePalette(
                 accent = lerpColor(a.accent, b.accent, t),
                 ok = lerpColor(a.ok, b.ok, t),
                 okBg = lerpColor(a.okBg, b.okBg, t),
+                okBorder = lerpColor(a.okBorder, b.okBorder, t),
                 warn = lerpColor(a.warn, b.warn, t),
                 warnBg = lerpColor(a.warnBg, b.warnBg, t),
                 warnBorder = lerpColor(a.warnBorder, b.warnBorder, t),
@@ -130,6 +135,7 @@ data class ThemePalette(
                 cautionBg = lerpColor(a.cautionBg, b.cautionBg, t),
                 idleBg = lerpColor(a.idleBg, b.idleBg, t),
                 infoBg = lerpColor(a.infoBg, b.infoBg, t),
+                infoBorder = lerpColor(a.infoBorder, b.infoBorder, t),
                 muted = lerpColor(a.muted, b.muted, t),
                 navSelected = lerpColor(a.navSelected, b.navSelected, t),
                 navNormal = lerpColor(a.navNormal, b.navNormal, t),
@@ -212,6 +218,7 @@ object ThemeApplier {
 
     /** Captures semantic color roles from the view tree using [refPalette] (light or dark). */
     fun captureRoles(root: View, refPalette: ThemePalette) {
+        if (root is NoticeBannerView) return
         classifyView(root, refPalette, force = false)
         if (root is ViewGroup) {
             for (i in 0 until root.childCount) {
@@ -222,6 +229,10 @@ object ThemeApplier {
 
     /** Applies [palette] colors to every classified view in the tree. */
     fun applyToTree(root: View, palette: ThemePalette, refPalette: ThemePalette? = null) {
+        if (root is NoticeBannerView) {
+            root.applyPalette(palette)
+            return
+        }
         if (refPalette != null) {
             classifyView(root, refPalette, force = false)
         }

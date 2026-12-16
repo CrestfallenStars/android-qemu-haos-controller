@@ -22,6 +22,7 @@
     <!-- Semantic Status Palette -->
     <color name="ok">#4ADE80</color>
     <color name="ok_bg">#112E1E</color>
+    <color name="ok_border">#166534</color>
     <color name="warn">#F87171</color>
     <color name="warn_bg">#3B1419</color>
     <color name="warn_border">#7F1D1D</color>
@@ -29,6 +30,7 @@
     <color name="caution_bg">#36260B</color>
     <color name="idle_bg">#1E293B</color>
     <color name="info_bg">#0F2942</color>
+    <color name="info_border">#1E4E79</color>
     <color name="muted">#64748B</color>
 
     <!-- Bottom Navigation -->

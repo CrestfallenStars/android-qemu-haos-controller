@@ -12,70 +12,21 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Cold-Start Dismissible Pale-Red Setup Guidance Banner (Pinned Top when Unconfigured) -->
-        <LinearLayout
+        <!-- Top Standardized Setup Guidance Banner -->
+        <com.haos.ctl.NoticeBannerView
             android:id="@+id/cardSetupBanner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
-            android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="14dp"
-            android:paddingBottom="14dp"
-            android:background="@drawable/bg_banner_warn"
-            android:visibility="gone">
+            android:visibility="gone" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:id="@+id/tvSetupBannerTitle"
-                    style="@style/CardTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/setup_banner_pending_title"
-                    android:textColor="@color/warn" />
-
-                <ImageButton
-                    android:id="@+id/btnDismissSetupBanner"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:padding="6dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_close"
-                    android:tint="@color/warn"
-                    android:contentDescription="@string/dash_banner_cd_dismiss" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvSetupBannerDesc"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/dash_banner_default_detail"
-                android:textSize="12sp"
-                android:lineSpacingExtra="2dp"
-                android:textColor="@color/warn" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnBannerOpenWizard"
-                style="@style/DangerButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:minHeight="38dp"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:textSize="12.5sp"
-                android:text="@string/dash_banner_cta" />
-        </LinearLayout>
+        <!-- Top Standardized Action Result Notification Card (success / error / info) -->
+        <com.haos.ctl.NoticeBannerView
+            android:id="@+id/cardActionNotice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/llDashboardCards"
@@ -196,16 +147,11 @@
                 android:lineSpacingExtra="2dp"
                 android:textColor="@color/text_secondary" />
 
-            <TextView
-                android:id="@+id/tvAction"
+            <com.haos.ctl.NoticeBannerView
+                android:id="@+id/bannerControlAction"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:padding="10dp"
-                android:background="@drawable/bg_code_box"
-                android:textSize="12sp"
-                android:textColor="@color/text_secondary"
-                android:textIsSelectable="true"
                 android:visibility="gone" />
         </LinearLayout>
 

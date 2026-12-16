@@ -19,9 +19,9 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 
 class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.Listener, ThemeAware {
 
-    private lateinit var cardSetupBanner: View
-    private lateinit var tvSetupBannerTitle: TextView
-    private lateinit var tvSetupBannerDesc: TextView
+    private lateinit var cardSetupBanner: NoticeBannerView
+    private lateinit var cardActionNotice: NoticeBannerView
+    private lateinit var bannerControlAction: NoticeBannerView
     private lateinit var llDashboardCards: LinearLayout
     private lateinit var cardControl: View
     private lateinit var cardStatus: View
@@ -74,7 +74,6 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
     private lateinit var pbBusy: ProgressBar
     private lateinit var btnToggle: MaterialButton
     private lateinit var btnStatusRefresh: MaterialButton
-    private lateinit var tvAction: TextView
     private lateinit var tvMem: TextView
     private lateinit var tvDisk: TextView
     private lateinit var tvImage: TextView
@@ -82,6 +81,7 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
     private lateinit var tvNet: TextView
 
     private var actionBusy = false
+    private var pendingControlNotice: ControlActionNoticeLogic.PendingControlNotice? = null
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
@@ -89,8 +89,8 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         cardSetupBanner = view.findViewById(R.id.cardSetupBanner)
-        tvSetupBannerTitle = view.findViewById(R.id.tvSetupBannerTitle)
-        tvSetupBannerDesc = view.findViewById(R.id.tvSetupBannerDesc)
+        cardActionNotice = view.findViewById(R.id.cardActionNotice)
+        bannerControlAction = view.findViewById(R.id.bannerControlAction)
         llDashboardCards = view.findViewById(R.id.llDashboardCards)
         cardControl = view.findViewById(R.id.cardControl)
         cardStatus = view.findViewById(R.id.cardStatus)
@@ -143,23 +143,12 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         pbBusy = view.findViewById(R.id.pbBusy)
         btnToggle = view.findViewById(R.id.btnToggle)
         btnStatusRefresh = view.findViewById(R.id.btnStatusRefresh)
-        tvAction = view.findViewById(R.id.tvAction)
         tvMem = view.findViewById(R.id.tvMem)
         tvDisk = view.findViewById(R.id.tvDisk)
         tvImage = view.findViewById(R.id.tvImage)
         tvBoot = view.findViewById(R.id.tvBoot)
         tvNet = view.findViewById(R.id.tvNet)
 
-        view.findViewById<View>(R.id.btnDismissSetupBanner).setOnClickListener {
-            SetupStateStore.bannerDismissedThisSession = true
-            cardSetupBanner.visibility = View.GONE
-        }
-        view.findViewById<View>(R.id.btnBannerOpenWizard).setOnClickListener {
-            startActivity(
-                Intent(requireContext(), SetupWizardActivity::class.java)
-                    .putExtra(SetupWizardActivity.EXTRA_FROM_SETTINGS, false)
-            )
-        }
         btnStatusRefresh.setOnClickListener {
             btnStatusRefresh.text = getString(R.string.dash_btn_refreshing)
             StatusStore.refresh()
@@ -172,7 +161,10 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
                 getString(R.string.dash_confirm_restart_msg),
                 getString(R.string.dash_confirm_restart_btn)
             ) {
-                runAction(getString(R.string.dash_confirm_restart_btn)) { HaosCtl.restart() }
+                runAction(
+                    ControlActionNoticeLogic.ActionKind.RESTART,
+                    getString(R.string.dash_confirm_restart_btn)
+                ) { HaosCtl.restart() }
             }
         }
         view.findViewById<View>(R.id.btnReset).setOnClickListener {
@@ -181,7 +173,10 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
                 getString(R.string.dash_confirm_reset_msg),
                 getString(R.string.dash_confirm_reset_btn)
             ) {
-                runAction(getString(R.string.dash_btn_reset)) { HaosCtl.reset() }
+                runAction(
+                    ControlActionNoticeLogic.ActionKind.RESET,
+                    getString(R.string.dash_btn_reset)
+                ) { HaosCtl.reset() }
             }
         }
         applyDashboardCardLayout()
@@ -228,11 +223,30 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
     private fun renderSetupBanner(s: SetupStateStore.Snapshot) {
         val show = s.needsSetupBanner && !SetupStateStore.bannerDismissedThisSession
         if (show) {
-            tvSetupBannerTitle.text = s.bannerTitle
-            tvSetupBannerDesc.text = s.bannerDetail
-            cardSetupBanner.visibility = View.VISIBLE
+            cardSetupBanner.bind(
+                NoticeBannerView.Spec(
+                    style = NoticeBannerView.Style.ERROR,
+                    title = s.bannerTitle,
+                    body = s.bannerDetail,
+                    compact = false,
+                    dismissible = true,
+                    dismissContentDescription = getString(R.string.dash_banner_cd_dismiss),
+                    selectableBody = false,
+                    actionText = getString(R.string.dash_banner_cta),
+                    onDismiss = {
+                        SetupStateStore.bannerDismissedThisSession = true
+                        cardSetupBanner.hide()
+                    },
+                    onAction = {
+                        startActivity(
+                            Intent(requireContext(), SetupWizardActivity::class.java)
+                                .putExtra(SetupWizardActivity.EXTRA_FROM_SETTINGS, false)
+                        )
+                    }
+                )
+            )
         } else {
-            cardSetupBanner.visibility = View.GONE
+            cardSetupBanner.hide()
         }
     }
 
@@ -240,6 +254,9 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         if (!isAdded || view == null) return
         pbMemUsage.trackColor = palette.progressTrack
         pbSwapUsage.trackColor = palette.progressTrack
+        cardSetupBanner.applyPalette(palette)
+        cardActionNotice.applyPalette(palette)
+        bannerControlAction.applyPalette(palette)
         applyDashboardCardLayout()
         render(StatusStore.latest())
     }
@@ -247,6 +264,12 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
     private fun render(s: StatusStore.Snapshot) {
         val st = s.status
         val phase = StatusPhase.of(st, s.error, s.uiFailStreak)
+
+        val pending = pendingControlNotice
+        if (pending != null && ControlActionNoticeLogic.shouldDismissControlNotice(pending, s, phase)) {
+            pendingControlNotice = null
+            bannerControlAction.hide()
+        }
 
         tvState.text = phase.label
         tvState.setTextColor(toneColor(phase.tone))
@@ -692,10 +715,16 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
                 getString(R.string.dash_confirm_stop_msg),
                 getString(R.string.dash_btn_stop)
             ) {
-                runAction(getString(R.string.dash_btn_stop)) { HaosCtl.stop(false) }
+                runAction(
+                    ControlActionNoticeLogic.ActionKind.STOP,
+                    getString(R.string.dash_btn_stop)
+                ) { HaosCtl.stop(false) }
             }
         } else {
-            runAction(getString(R.string.dash_btn_start)) { HaosCtl.start() }
+            runAction(
+                ControlActionNoticeLogic.ActionKind.START,
+                getString(R.string.dash_btn_start)
+            ) { HaosCtl.start() }
         }
     }
 
@@ -706,44 +735,116 @@ class DashboardFragment : Fragment(), StatusStore.Listener, SetupStateStore.List
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$ip:$port/")))
         } catch (e: Exception) {
-            showActionText(getString(R.string.common_open_browser_failed, e.message.orEmpty()))
+            cardActionNotice.bind(
+                NoticeBannerView.Spec(
+                    style = NoticeBannerView.Style.ERROR,
+                    title = getString(R.string.dash_notice_open_browser_failed_title),
+                    body = e.message.orEmpty().ifBlank { getString(R.string.common_open_browser_failed, "") },
+                    compact = false,
+                    dismissible = true,
+                    selectableBody = true
+                )
+            )
         }
     }
 
-    private fun showActionText(msg: String) {
-        tvAction.text = msg
-        tvAction.visibility = if (msg.isBlank()) View.GONE else View.VISIBLE
+    private fun waitingBodyFor(kind: ControlActionNoticeLogic.ActionKind): String = when (kind) {
+        ControlActionNoticeLogic.ActionKind.START -> getString(R.string.dash_ctrl_waiting_start)
+        ControlActionNoticeLogic.ActionKind.STOP -> getString(R.string.dash_ctrl_waiting_stop)
+        ControlActionNoticeLogic.ActionKind.RESTART -> getString(R.string.dash_ctrl_waiting_restart)
+        ControlActionNoticeLogic.ActionKind.RESET -> getString(R.string.dash_ctrl_waiting_reset)
     }
 
     private fun runAction(
+        kind: ControlActionNoticeLogic.ActionKind,
         label: String,
-        formatter: ((RootShell.Result) -> String)? = null,
         block: () -> RootShell.Result
     ) {
+        val baseline = ControlActionNoticeLogic.captureBaseline(kind, label, StatusStore.latest())
         val started = Actions.run(label, block) { r ->
             actionBusy = false
-            if (!isAdded || view == null) return@run
+            if (!isAdded || view == null) {
+                pendingControlNotice = null
+                return@run
+            }
             pbBusy.visibility = View.GONE
-            showActionText(formatter?.invoke(r) ?: formatResult(label, r))
+            if (r.ok) {
+                val logBody = ControlActionNoticeLogic.formatSuccessLog(
+                    r.out,
+                    getString(R.string.dash_notice_action_done_empty)
+                )
+                cardActionNotice.bind(
+                    NoticeBannerView.Spec(
+                        style = NoticeBannerView.Style.SUCCESS,
+                        title = getString(R.string.dash_notice_action_success, label),
+                        body = logBody,
+                        compact = false,
+                        dismissible = true,
+                        selectableBody = true
+                    )
+                )
+                val updated = pendingControlNotice?.copy(commandFinished = true)
+                val latestSnap = StatusStore.latest()
+                val latestPhase = StatusPhase.of(latestSnap.status, latestSnap.error, latestSnap.uiFailStreak)
+                if (updated != null && ControlActionNoticeLogic.shouldDismissControlNotice(updated, latestSnap, latestPhase)) {
+                    pendingControlNotice = null
+                    bannerControlAction.hide()
+                } else {
+                    pendingControlNotice = updated
+                    bannerControlAction.bind(
+                        NoticeBannerView.Spec(
+                            style = NoticeBannerView.Style.INFO,
+                            title = getString(R.string.dash_ctrl_triggered_title, label),
+                            body = waitingBodyFor(kind),
+                            compact = true,
+                            dismissible = false,
+                            selectableBody = false
+                        )
+                    )
+                }
+            } else {
+                pendingControlNotice = null
+                bannerControlAction.hide()
+                cardActionNotice.bind(
+                    NoticeBannerView.Spec(
+                        style = NoticeBannerView.Style.ERROR,
+                        title = getString(R.string.dash_notice_action_failed, label, r.code),
+                        body = r.text().take(2000),
+                        compact = false,
+                        dismissible = true,
+                        selectableBody = true
+                    )
+                )
+            }
             StatusStore.refresh()
         }
         if (!started) {
-            showActionText(getString(R.string.common_busy_wait))
+            cardActionNotice.bind(
+                NoticeBannerView.Spec(
+                    style = NoticeBannerView.Style.INFO,
+                    title = getString(R.string.dash_notice_busy_title),
+                    body = getString(R.string.common_busy_wait),
+                    compact = false,
+                    dismissible = true,
+                    selectableBody = false
+                )
+            )
             return
         }
         actionBusy = true
         pbBusy.visibility = View.VISIBLE
-        showActionText(getString(R.string.dash_action_running, label))
-    }
-
-    private fun formatResult(label: String, r: RootShell.Result): String {
-        if (!r.ok) return getString(R.string.dash_action_failed, label, r.code, r.text())
-        val out = r.out.trim()
-        return if (out.isEmpty()) {
-            getString(R.string.dash_action_done, label)
-        } else {
-            getString(R.string.dash_action_done_out, label, out.take(4000))
-        }
+        cardActionNotice.hide()
+        pendingControlNotice = baseline
+        bannerControlAction.bind(
+            NoticeBannerView.Spec(
+                style = NoticeBannerView.Style.INFO,
+                title = getString(R.string.dash_ctrl_running_title, label),
+                body = getString(R.string.dash_ctrl_running_body),
+                compact = true,
+                dismissible = false,
+                selectableBody = false
+            )
+        )
     }
 
     private fun confirm(title: String, message: String, positive: String, action: () -> Unit) {

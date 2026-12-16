@@ -222,6 +222,19 @@
     <string name="dash_action_failed">%1$s 失败 rc=%2$d\n%3$s</string>
     <string name="dash_action_done">%1$s 完成</string>
     <string name="dash_action_done_out">%1$s 完成\n%2$s</string>
+    <string name="dash_notice_dismiss_cd">关闭通知</string>
+    <string name="dash_notice_action_success">%1$s操作成功</string>
+    <string name="dash_notice_action_failed">%1$s操作失败 (rc=%2$d)</string>
+    <string name="dash_notice_action_done_empty">指令已成功执行。</string>
+    <string name="dash_notice_open_browser_failed_title">打开 HA 网页失败</string>
+    <string name="dash_notice_busy_title">操作进行中</string>
+    <string name="dash_ctrl_running_title">正在执行%1$s</string>
+    <string name="dash_ctrl_running_body">正在向后台发送控制指令，请稍候…</string>
+    <string name="dash_ctrl_triggered_title">已发起%1$s</string>
+    <string name="dash_ctrl_waiting_start">指令已下发，检测到启动或状态变化后自动消除。</string>
+    <string name="dash_ctrl_waiting_stop">指令已下发，检测到未启动或状态变化后自动消除。</string>
+    <string name="dash_ctrl_waiting_restart">指令已下发，检测到重启中或状态变化后自动消除。</string>
+    <string name="dash_ctrl_waiting_reset">指令已下发，检测到重启或状态变化后自动消除。</string>
     <string name="chart_waiting_samples">等待采样数据（每 10 秒更新）…</string>
     <string name="chart_now">现在</string>
 

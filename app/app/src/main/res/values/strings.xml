@@ -222,6 +222,19 @@
     <string name="dash_action_failed">%1$s failed rc=%2$d\n%3$s</string>
     <string name="dash_action_done">%1$s completed</string>
     <string name="dash_action_done_out">%1$s completed\n%2$s</string>
+    <string name="dash_notice_dismiss_cd">Dismiss notification</string>
+    <string name="dash_notice_action_success">%1$s succeeded</string>
+    <string name="dash_notice_action_failed">%1$s failed (rc=%2$d)</string>
+    <string name="dash_notice_action_done_empty">Command executed successfully.</string>
+    <string name="dash_notice_open_browser_failed_title">Failed to open HA Web</string>
+    <string name="dash_notice_busy_title">Operation in progress</string>
+    <string name="dash_ctrl_running_title">%1$s in progress</string>
+    <string name="dash_ctrl_running_body">Sending control command to backend…</string>
+    <string name="dash_ctrl_triggered_title">%1$s requested</string>
+    <string name="dash_ctrl_waiting_start">Command sent. Clears automatically once startup is detected.</string>
+    <string name="dash_ctrl_waiting_stop">Command sent. Clears automatically once stopped.</string>
+    <string name="dash_ctrl_waiting_restart">Command sent. Clears automatically once restarting or status changes.</string>
+    <string name="dash_ctrl_waiting_reset">Command sent. Clears automatically once rebooting or status changes.</string>
     <string name="chart_waiting_samples">Waiting for samples (every 10s)…</string>
     <string name="chart_now">Now</string>
 

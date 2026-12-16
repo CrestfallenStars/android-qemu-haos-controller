@@ -22,6 +22,15 @@ class ServicesFragment : Fragment(), StatusStore.Listener, ThemeAware {
     private lateinit var tvServiceEmpty: TextView
     private lateinit var tvMdnsHealth: TextView
 
+    private var tableLoading = false
+    private var pendingTableReload = false
+    private var lastTableContent: String? = null
+    private var lastTableLoadOk = false
+    private var lastSyncedStatusAt = -1L
+    private var lastSeenMdnsRunning: Boolean? = null
+    private var lastSeenMdnsServices = -1
+    private var lastSeenMdnsPid = -1
+
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
     ): View = inflater.inflate(R.layout.fragment_services, container, false)
@@ -37,7 +46,7 @@ class ServicesFragment : Fragment(), StatusStore.Listener, ThemeAware {
 
         btnAutoDetect.setOnClickListener { autoDetect() }
         view.findViewById<View>(R.id.btnMdnsHelp).setOnClickListener { showMdnsHelp() }
-        loadTable()
+        loadTable(forceRender = true)
         renderMdnsHealth(StatusStore.latest().status)
     }
 
@@ -59,13 +68,47 @@ class ServicesFragment : Fragment(), StatusStore.Listener, ThemeAware {
         super.onStop()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (view != null && !isHidden) {
+            renderMdnsHealth(StatusStore.latest().status)
+            loadTable()
+            StatusStore.refresh()
+        }
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && view != null) {
+            renderMdnsHealth(StatusStore.latest().status)
+            loadTable()
+            StatusStore.refresh()
+        }
+    }
+
     override fun onStatus(s: StatusStore.Snapshot) {
-        if (isAdded && view != null) renderMdnsHealth(s.status)
+        if (!isAdded || view == null) return
+        renderMdnsHealth(s.status)
+        val st = s.status ?: return
+        if (isResumed && !isHidden) {
+            val mdnsChanged = lastSeenMdnsRunning != st.mdnsRunning ||
+                lastSeenMdnsServices != st.mdnsServices ||
+                lastSeenMdnsPid != st.mdnsPid
+            val freshTick = s.at > 0L && s.at != lastSyncedStatusAt
+            if (!lastTableLoadOk || mdnsChanged || freshTick) {
+                lastSyncedStatusAt = s.at
+                lastSeenMdnsRunning = st.mdnsRunning
+                lastSeenMdnsServices = st.mdnsServices
+                lastSeenMdnsPid = st.mdnsPid
+                loadTable()
+            }
+        }
     }
 
     override fun onThemeUpdated(palette: ThemePalette) {
         if (!isAdded || view == null) return
         renderMdnsHealth(StatusStore.latest().status)
+        lastTableContent?.let { renderTable(it) }
     }
 
     private fun renderMdnsHealth(status: Status?) {
@@ -88,16 +131,36 @@ class ServicesFragment : Fragment(), StatusStore.Listener, ThemeAware {
         }
     }
 
-    private fun loadTable() {
+    private fun loadTable(forceRender: Boolean = false) {
+        if (tableLoading) {
+            pendingTableReload = true
+            return
+        }
+        tableLoading = true
         Actions.read("read-mdns-table", { RootShell.readFile(RootShell.SERVICES_FILE) }) { r ->
-            if (!isAdded || view == null) return@read
+            tableLoading = false
+            if (!isAdded || view == null) {
+                pendingTableReload = false
+                return@read
+            }
             if (r.ok) {
-                renderTable(r.out)
+                lastTableLoadOk = true
+                if (forceRender || r.out != lastTableContent) {
+                    lastTableContent = r.out
+                    renderTable(r.out)
+                }
             } else {
-                llServiceCards.removeAllViews()
-                tvServiceCount.text = "—"
-                tvServiceEmpty.visibility = View.VISIBLE
-                tvServiceEmpty.text = getString(R.string.common_read_failed, r.code, r.text())
+                lastTableLoadOk = false
+                if (lastTableContent == null || forceRender) {
+                    llServiceCards.removeAllViews()
+                    tvServiceCount.text = "—"
+                    tvServiceEmpty.visibility = View.VISIBLE
+                    tvServiceEmpty.text = getString(R.string.common_read_failed, r.code, r.text())
+                }
+            }
+            if (pendingTableReload) {
+                pendingTableReload = false
+                loadTable(forceRender = false)
             }
         }
     }
@@ -189,7 +252,7 @@ class ServicesFragment : Fragment(), StatusStore.Listener, ThemeAware {
             pbDetect.visibility = View.GONE
             tvAutoResult.visibility = View.VISIBLE
             tvAutoResult.text = Formats.detect(r)
-            loadTable()
+            loadTable(forceRender = true)
             StatusStore.refresh()
         }
         if (!started) {

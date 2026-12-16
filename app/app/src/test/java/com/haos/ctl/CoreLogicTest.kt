@@ -1,6 +1,7 @@
 package com.haos.ctl
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -407,5 +408,132 @@ class CoreLogicTest {
         assertEquals(true, dnsOn.restarted)
         assertNull(DnsFallbackStatus.parse("""{"ok":false,"fallback":true}"""))
         assertNull(DnsFallbackStatus.parse("""{"ok":true}"""))
+    }
+
+    @Test
+    fun controlActionNoticeDismissalAndLogFormattingWork() {
+        val baseStatus = Status(
+            ok = true, haosctl = "3.1.0", time = "", qemuRunning = true, qemuPid = 100,
+            elapsedSec = 5000, rssMb = 960, qemuSwapMb = 0, memMaxMb = 2048, cpuPct = 20,
+            uiHttp = 200, uiPort = 8123, ports = emptyList(), portsSource = "monitor",
+            mdnsRunning = true, mdnsPid = 200, mdnsServices = 1, mdnsSource = "file",
+            memAvailMb = 1000, memTotalMb = 4000, swapTotalMb = 2048, swapFreeMb = 2048,
+            diskFreeMb = 4000, diskMinFreeMb = 1536, imageMb = 3000, lanIp = "10.0.0.5",
+            rounds = 1, reboots = 0, guestUptimeSec = 5000, aTry = 0, sshdRunning = true, serialSize = 100
+        )
+        val baseSnap = StatusStore.Snapshot(baseStatus, error = null, loading = false, at = 1000L, uiFailStreak = 0)
+        val pending = ControlActionNoticeLogic.captureBaseline(
+            ControlActionNoticeLogic.ActionKind.RESTART,
+            "Restart",
+            baseSnap
+        )
+
+        // Never dismisses while command is still executing
+        val bootingSt = baseStatus.copy(qemuPid = 101, uiHttp = 0, guestUptimeSec = 10)
+        val bootingSnap = StatusStore.Snapshot(bootingSt, error = null, loading = false, at = 2000L, uiFailStreak = 0)
+        val bootingPhase = StatusPhase.of(bootingSt, null, 0)
+        assertFalse(ControlActionNoticeLogic.shouldDismissControlNotice(pending, bootingSnap, bootingPhase))
+
+        val finished = pending.copy(commandFinished = true)
+
+        // Never dismisses on stale pre-action snapshot
+        assertFalse(
+            ControlActionNoticeLogic.shouldDismissControlNotice(
+                finished,
+                baseSnap,
+                StatusPhase.of(baseStatus, null, 0)
+            )
+        )
+
+        // Stays visible on fresh poll if phase & runtime metrics are unchanged
+        val unchangedSnap = StatusStore.Snapshot(baseStatus, error = null, loading = false, at = 2000L, uiFailStreak = 0)
+        assertFalse(
+            ControlActionNoticeLogic.shouldDismissControlNotice(
+                finished,
+                unchangedSnap,
+                StatusPhase.of(baseStatus, null, 0)
+            )
+        )
+
+        // Dismisses on phase transition RUNNING -> BOOTING
+        assertTrue(ControlActionNoticeLogic.shouldDismissControlNotice(finished, bootingSnap, bootingPhase))
+
+        // Dismisses on STOPPED
+        val stoppedSt = baseStatus.copy(qemuRunning = false, qemuPid = 0, uiHttp = 0, guestUptimeSec = 0)
+        val stoppedSnap = StatusStore.Snapshot(stoppedSt, error = null, loading = false, at = 2000L, uiFailStreak = 0)
+        assertTrue(
+            ControlActionNoticeLogic.shouldDismissControlNotice(
+                finished,
+                stoppedSnap,
+                StatusPhase.of(stoppedSt, null, 0)
+            )
+        )
+
+        // Dismisses on ERROR / CONN_ERROR / UI_UNRESPONSIVE
+        val httpErrSt = baseStatus.copy(uiHttp = 502)
+        val httpErrSnap = StatusStore.Snapshot(httpErrSt, error = null, loading = false, at = 2000L, uiFailStreak = 0)
+        assertTrue(
+            ControlActionNoticeLogic.shouldDismissControlNotice(
+                finished,
+                httpErrSnap,
+                StatusPhase.of(httpErrSt, null, 0)
+            )
+        )
+        val connErrSnap = StatusStore.Snapshot(null, error = "bridge down", loading = false, at = 1000L, uiFailStreak = 0)
+        assertTrue(
+            ControlActionNoticeLogic.shouldDismissControlNotice(
+                finished,
+                connErrSnap,
+                StatusPhase.of(null, "bridge down", 0)
+            )
+        )
+        val unresponsiveSt = baseStatus.copy(uiHttp = 0, guestUptimeSec = 4000)
+        val unresponsiveSnap = StatusStore.Snapshot(unresponsiveSt, error = null, loading = false, at = 2000L, uiFailStreak = 3)
+        assertTrue(
+            ControlActionNoticeLogic.shouldDismissControlNotice(
+                finished,
+                unresponsiveSnap,
+                StatusPhase.of(unresponsiveSt, null, 3)
+            )
+        )
+
+        // Dismisses on PID change, reboot/round increment, or guest uptime reset even while phase stays RUNNING
+        val newPidSt = baseStatus.copy(qemuPid = 999)
+        assertTrue(
+            ControlActionNoticeLogic.shouldDismissControlNotice(
+                finished,
+                StatusStore.Snapshot(newPidSt, null, false, 2000L, 0),
+                StatusPhase.of(newPidSt, null, 0)
+            )
+        )
+        val rebootedSt = baseStatus.copy(reboots = 1)
+        assertTrue(
+            ControlActionNoticeLogic.shouldDismissControlNotice(
+                finished,
+                StatusStore.Snapshot(rebootedSt, null, false, 2000L, 0),
+                StatusPhase.of(rebootedSt, null, 0)
+            )
+        )
+        val roundIncSt = baseStatus.copy(rounds = 2)
+        assertTrue(
+            ControlActionNoticeLogic.shouldDismissControlNotice(
+                finished,
+                StatusStore.Snapshot(roundIncSt, null, false, 2000L, 0),
+                StatusPhase.of(roundIncSt, null, 0)
+            )
+        )
+        val uptimeDropSt = baseStatus.copy(guestUptimeSec = 100)
+        assertTrue(
+            ControlActionNoticeLogic.shouldDismissControlNotice(
+                finished,
+                StatusStore.Snapshot(uptimeDropSt, null, false, 2000L, 0),
+                StatusPhase.of(uptimeDropSt, null, 0)
+            )
+        )
+
+        // formatSuccessLog trims, falls back on blank, and truncates long logs
+        assertEquals("fallback", ControlActionNoticeLogic.formatSuccessLog("   \n ", "fallback"))
+        assertEquals("ok output", ControlActionNoticeLogic.formatSuccessLog("  ok output \n", "fallback"))
+        assertEquals("abcde", ControlActionNoticeLogic.formatSuccessLog("abcdefgh", "fallback", maxChars = 5))
     }
 }
